@@ -14,18 +14,21 @@ function createHistory(last: number, seed: number): number[] {
 }
 
 export function createInitialQuotes(seeds: SeedQuote[]): Record<string, MarketQuote> {
+  const now = Date.now();
   return Object.fromEntries(
     seeds.map((seed, index) => {
       const last = seed.last;
       const spread = Math.max(0.01, last * 0.00015);
       const quote: MarketQuote = {
         ...seed,
+        previousClose: seed.last - seed.change,
         bid: last - spread / 2,
         ask: last + spread / 2,
         dayHigh: last * 1.012,
         dayLow: last * 0.988,
         history: createHistory(last, index * 7),
-        updatedAt: Date.now(),
+        updatedAt: now,
+        lastHistoryAt: now,
       };
       return [seed.symbol, quote];
     }),
@@ -45,16 +48,19 @@ export function tickQuotes(
     const tick = (Math.random() - 0.495) * quote.last * 0.00045;
     const last = Math.max(0.01, quote.last + tick);
     const spread = Math.max(0.01, last * 0.00015);
-    const history = [...quote.history];
-    if (now - quote.updatedAt >= 2_500) {
-      history.push(last);
+    let history = quote.history;
+    let lastHistoryAt = quote.lastHistoryAt;
+    if (now - lastHistoryAt >= 2_500) {
+      history = [...history, last];
       if (history.length > 120) history.shift();
+      lastHistoryAt = now;
     }
+    const change = last - quote.previousClose;
     next[symbol] = {
       ...quote,
       last,
-      change: quote.change + tick,
-      changePercent: ((quote.change + tick) / (last - quote.change || last)) * 100,
+      change,
+      changePercent: (change / quote.previousClose) * 100,
       bid: last - spread / 2,
       ask: last + spread / 2,
       dayHigh: Math.max(quote.dayHigh, last),
@@ -62,6 +68,7 @@ export function tickQuotes(
       volume: quote.volume + (Math.random() > 0.42 ? Math.floor(Math.random() * 210) : 0),
       history,
       updatedAt: now,
+      lastHistoryAt,
     };
   }
   return next;

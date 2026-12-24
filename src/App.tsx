@@ -125,7 +125,7 @@ function OrderTicket({ quote }: { quote: MarketQuote }) {
     <section className="panel order-panel">
       <div className="panel-heading">
         <div><div className="eyebrow">ORDER ENTRY</div><h2>Order ticket</h2></div>
-        <LinkBadge color="green" />
+        <LinkBadge color="blue" />
       </div>
       <div className="ticket-symbol"><div><b>{quote.symbol}</b><small>{quote.name}</small></div><strong className="mono">{fmtMoney(quote.last)}</strong></div>
       <div className="side-toggle">
@@ -160,7 +160,7 @@ function DepthPanel({ quote }: { quote: MarketQuote }) {
   const rows = [3, 2, 1, 0, -1, -2, -3];
   return (
     <section className="panel depth-panel">
-      <div className="panel-heading"><div><div className="eyebrow">ORDER FLOW</div><h2>Depth of market</h2></div><span className="muted tiny">SIMULATED</span></div>
+      <div className="panel-heading"><div><div className="eyebrow">ORDER FLOW <LinkBadge color="blue" /></div><h2>Depth of market</h2></div><span className="muted tiny">SIMULATED</span></div>
       <div className="depth-head"><span>BID SIZE</span><span>PRICE</span><span>ASK SIZE</span></div>
       {rows.map((offset, index) => {
         const price = quote.last + offset * step;
@@ -181,7 +181,6 @@ function DepthPanel({ quote }: { quote: MarketQuote }) {
 
 function Workspace({ quotes, selected, onSelect }: { quotes: Record<string, MarketQuote>; selected: string; onSelect: (symbol: string) => void }) {
   const [timeframe, setTimeframe] = useState("5M");
-  const [chartType, setChartType] = useState("LINE");
   const quote = quotes[selected];
   const positive = quote.change >= 0;
   const chartValues = useMemo(() => quote.history.slice(-({ "1M": 28, "5M": 48, "15M": 64, "1H": 80, "1D": 100 }[timeframe] ?? 48)), [quote.history, timeframe]);
@@ -200,10 +199,10 @@ function Workspace({ quotes, selected, onSelect }: { quotes: Record<string, Mark
               {["1M", "5M", "15M", "1H", "1D"].map((frame) => <button key={frame} className={timeframe === frame ? "active" : ""} onClick={() => setTimeframe(frame)}>{frame}</button>)}
             </div>
             <div className="segmented">
-              {["LINE", "CANDLE", "OHLC"].map((type) => <button key={type} className={chartType === type ? "active" : ""} onClick={() => setChartType(type)}>{type}</button>)}
+              {["LINE", "CANDLE", "OHLC"].map((type) => <button key={type} className={type === "LINE" ? "active" : ""} disabled={type !== "LINE"} title={type === "LINE" ? "Available in Phase 1" : "Candlestick and OHLC chart modes arrive in Phase 2"}>{type}</button>)}
             </div>
           </div>
-          <div className="chart-wrap"><Sparkline quote={chartQuote} /><div className="chart-watermark">SIMULATED TRACE · {chartType} VIEW PLANNED</div></div>
+          <div className="chart-wrap"><Sparkline quote={chartQuote} /><div className="chart-watermark">SIMULATED TRACE · LINE VIEW</div></div>
           <div className="chart-axis"><span>SIMULATED SESSION</span><span>{fmtMoney(quote.dayLow)} LOW</span><span>{fmtMoney(quote.dayHigh)} HIGH</span></div>
           <div className="indicator-row"><span className="indicator">SMA <b>OFF</b></span><span className="indicator">EMA <b>OFF</b></span><span className="indicator">VWAP <b>OFF</b></span><span className="indicator">BOLLINGER <b>OFF</b></span><span className="indicator">RSI <b>PHASE 4</b></span></div>
         </section>
