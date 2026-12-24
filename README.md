@@ -15,6 +15,7 @@ A desktop-first, read-only market research workstation built with React, TypeScr
 - A dedicated chart desk with active-list symbol switching.
 - Market headlines and selected-company news from Finnhub, through either local-key or Worker mode.
 - Educational options concepts reference covering contract terminology, Greeks, volatility, liquidity, expiration, exercise and assignment risks.
+- First-visit market-risk notice explaining informational-only use, user responsibility for decisions, data limitations and the limits of the acknowledgement.
 - No mock account, demo balance, synthetic quote engine, fake depth or order ticket.
 - GitHub Actions type-check, Worker security tests, production build and GitHub Pages deployment.
 

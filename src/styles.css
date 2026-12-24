@@ -467,3 +467,38 @@ a{color:var(--blue)}
  .options-risk-panel{grid-template-columns:32px minmax(0,1fr);gap:9px;padding:12px}
  .options-risk-icon{width:30px;height:30px}
 }
+
+
+/* First-visit market-risk acknowledgement */
+.risk-notice-backdrop{
+  position:fixed;inset:0;z-index:1000;display:grid;place-items:center;
+  padding:22px;background:rgba(3,8,11,.86);backdrop-filter:blur(9px);
+}
+.risk-notice-dialog{
+  width:min(100%,610px);max-height:min(88vh,760px);overflow:auto;
+  padding:27px;border:1px solid #536b60;border-radius:13px;
+  background:radial-gradient(ellipse at 95% 0%,rgba(45,88,72,.22),transparent 42%),#111b20;
+  box-shadow:0 28px 100px rgba(0,0,0,.62);color:#dce7e7;
+}
+.risk-notice-kicker{color:#a5d8bd;font-size:8px;font-weight:800;letter-spacing:.16em}
+.risk-notice-dialog h2{margin:10px 0 15px;color:#f0f5f3;font-size:23px;letter-spacing:-.035em}
+.risk-notice-dialog p{margin:10px 0;color:#aab9ba;font-size:11px;line-height:1.8}
+.risk-notice-dialog p strong{color:#e5ece8}
+.risk-notice-dialog .risk-notice-footnote{
+  padding:10px 12px;border:1px solid #5d4b34;border-radius:7px;
+  background:#211d17;color:#cbb998;font-size:9px;line-height:1.7;
+}
+.risk-notice-accept{
+  width:100%;margin-top:9px;padding:13px 15px;border:1px solid #4b9877;
+  border-radius:7px;background:#1a4937;color:#dff7e9;
+  font-size:9px;font-weight:800;letter-spacing:.1em;cursor:pointer;transition:.15s ease;
+}
+.risk-notice-accept:hover{background:#225c44;border-color:#75c49b}
+.risk-notice-accept:focus-visible{outline:2px solid #a2e1bd;outline-offset:3px}
+.risk-notice-storage{margin-top:10px;text-align:center;color:#748790;font-size:8px}
+@media(max-width:650px){
+  .risk-notice-backdrop{padding:12px}
+  .risk-notice-dialog{padding:19px;border-radius:10px;max-height:92vh}
+  .risk-notice-dialog h2{font-size:20px}
+  .risk-notice-dialog p{font-size:10px}
+}

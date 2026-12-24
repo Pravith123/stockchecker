@@ -379,6 +379,14 @@ function SettingsPage({ mode, apiKey, gateway, chartProvider, alpacaKeyId, alpac
 }
 
 function App() {
+  const [showRiskNotice,setShowRiskNotice]=useState(()=>{
+    try { return window.localStorage.getItem("stockchecker.risk-notice.v1") !== "accepted"; }
+    catch { return true; }
+  });
+  const acknowledgeRiskNotice=()=>{
+    try { window.localStorage.setItem("stockchecker.risk-notice.v1","accepted"); } catch {}
+    setShowRiskNotice(false);
+  };
   const [gateway,setGateway]=useState(getSavedGateway);
   const [apiKey,setApiKey]=useState(getSavedApiKey);
   const [connectionMode,setConnectionMode]=useState(getSavedConnectionMode);
@@ -452,6 +460,19 @@ function App() {
   const quote=quotes[selected];const quoteAge=quote?Math.max(0,Math.floor(Date.now()/1000)-quote.timestamp):null;
   const nav=[{group:"WORKSPACE",items:[["Workspace","grid"],["Watchlists","list"],["Charts","chart"]]},{group:"DISCOVERY",items:[["Scanner","scan"],["News & Tape","news"],["Options Basics","book"] ]},{group:"PREFERENCES",items:[["Settings","settings"]]}];
   return <div className="app-shell">
+     {showRiskNotice&&<div className="risk-notice-backdrop">
+       <section className="risk-notice-dialog" role="dialog" aria-modal="true" aria-labelledby="risk-notice-title" aria-describedby="risk-notice-description">
+         <div className="risk-notice-kicker">IMPORTANT · PLEASE READ</div>
+         <h2 id="risk-notice-title">Before you continue</h2>
+         <p id="risk-notice-description">Stock Checker provides general market information for research and education only. It is not investment, tax, or legal advice, and it does not make recommendations.</p>
+         <p><strong>Responsibility for decisions:</strong> Any financial decision you make after viewing information on this site is your own decision and responsibility. You are responsible for independently evaluating the information and any consequences of acting on it.</p>
+         <p>Market data, charts, calculations, and third-party news may be delayed, incomplete, inaccurate, or unavailable. Do not rely on this site as your only source of information.</p>
+         <p className="risk-notice-footnote">This acknowledgement does not guarantee that the site owner or any other person is released from liability, or change rights that cannot legally be waived.</p>
+         <button type="button" className="risk-notice-accept" onClick={acknowledgeRiskNotice}>I UNDERSTAND · CONTINUE</button>
+         <div className="risk-notice-storage">This notice is remembered in this browser only.</div>
+       </section>
+     </div>}
+
     <header className="topbar">
       <div className="brand"><div className="brand-mark"><span/></div><div><div className="brand-name">STOCK<span>CHECKER</span></div><div className="brand-caption">MARKET RESEARCH WORKSTATION <b>v0.5</b></div></div></div>
       <div className="topbar-center"><span className={connection==="connected"?"data-pulse connected":"data-pulse"}/> MARKET DATA <span className="top-divider"/> SNAPSHOT REFRESH · 30 SEC</div>
