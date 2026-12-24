@@ -6,7 +6,6 @@ export interface MarketQuote {
   last: number;
   change: number;
   changePercent: number;
-  previousClose: number;
   bid: number;
   ask: number;
   volume: number;
@@ -14,7 +13,6 @@ export interface MarketQuote {
   dayLow: number;
   history: number[];
   updatedAt: number;
-  lastHistoryAt: number;
 }
 
 export interface SeedQuote {

@@ -3,10 +3,8 @@ import { defaultWatchlist } from "./data/seeds";
 import { useMarketEngine } from "./engine/useMarketEngine";
 import type { LinkColor, MarketQuote } from "./types";
 
-const linkColors: LinkColor[] = ["blue", "green", "orange", "purple"];
 const fmtMoney = (value: number, digits = 2) =>
   value.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: digits, maximumFractionDigits: digits });
-const fmtNumber = (value: number) => value.toLocaleString("en-US");
 const signedMoney = (value: number) => `${value >= 0 ? "+" : "−"}${fmtMoney(Math.abs(value))}`;
 
 function Icon({ name }: { name: string }) {
