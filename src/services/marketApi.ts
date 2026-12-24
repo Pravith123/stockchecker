@@ -2,11 +2,17 @@ import type { ApiHealth, Candle, QuoteSnapshot, SymbolSearchResult } from "../ty
 
 export type ConnectionMode = "local" | "worker";
 export interface MarketConnection { mode: ConnectionMode; apiKey: string; gateway: string; }
+export type ChartProvider = "finnhub" | "alpaca";
+export interface AlpacaCredentials { apiKeyId: string; apiSecret: string; }
 
 const API_KEY_STORAGE = "stockchecker.finnhubApiKey";
 const GATEWAY_STORAGE = "stockchecker.marketGateway";
 const MODE_STORAGE = "stockchecker.connectionMode";
 const FINNHUB_BASE = "https://finnhub.io/api/v1";
+const ALPACA_KEY_ID_STORAGE = "stockchecker.alpacaKeyId";
+const ALPACA_SECRET_STORAGE = "stockchecker.alpacaSecret";
+const CHART_PROVIDER_STORAGE = "stockchecker.chartProvider";
+const ALPACA_DATA_BASE = "https://data.alpaca.markets";
 
 export class MarketApiError extends Error {
   status: number;
@@ -18,6 +24,44 @@ export function getSavedApiKey(): string {
 export function saveApiKey(value: string): void {
   try { if (value) window.localStorage.setItem(API_KEY_STORAGE, value.trim()); else window.localStorage.removeItem(API_KEY_STORAGE); }
   catch { throw new MarketApiError("This browser could not save the API key. Check its site-storage permissions."); }
+}
+export function getSavedAlpacaCredentials(): AlpacaCredentials {
+  try {
+    return {
+      apiKeyId: window.localStorage.getItem(ALPACA_KEY_ID_STORAGE) ?? "",
+      apiSecret: window.localStorage.getItem(ALPACA_SECRET_STORAGE) ?? "",
+    };
+  } catch { return { apiKeyId: "", apiSecret: "" }; }
+}
+export function saveAlpacaCredentials(apiKeyId: string, apiSecret: string): void {
+  const key = apiKeyId.trim();
+  const secret = apiSecret.trim();
+  if (Boolean(key) !== Boolean(secret)) {
+    throw new MarketApiError("Enter both the Alpaca API key ID and secret, or clear both fields.");
+  }
+  try {
+    if (key && secret) {
+      window.localStorage.setItem(ALPACA_KEY_ID_STORAGE, key);
+      window.localStorage.setItem(ALPACA_SECRET_STORAGE, secret);
+    } else {
+      window.localStorage.removeItem(ALPACA_KEY_ID_STORAGE);
+      window.localStorage.removeItem(ALPACA_SECRET_STORAGE);
+    }
+  } catch {
+    try {
+      window.localStorage.removeItem(ALPACA_KEY_ID_STORAGE);
+      window.localStorage.removeItem(ALPACA_SECRET_STORAGE);
+    } catch { /* The browser may block all storage access. */ }
+    throw new MarketApiError("This browser could not save the Alpaca credentials. Check its site-storage permissions.");
+  }
+}
+export function getSavedChartProvider(): ChartProvider {
+  try { return window.localStorage.getItem(CHART_PROVIDER_STORAGE) === "alpaca" ? "alpaca" : "finnhub"; }
+  catch { return "finnhub"; }
+}
+export function saveChartProvider(provider: ChartProvider): void {
+  try { window.localStorage.setItem(CHART_PROVIDER_STORAGE, provider); }
+  catch { throw new MarketApiError("This browser could not save the chart provider setting."); }
 }
 export function getSavedConnectionMode(): ConnectionMode {
   try { return window.localStorage.getItem(MODE_STORAGE) === "worker" ? "worker" : "local"; } catch { return "local"; }
@@ -117,6 +161,64 @@ export async function searchSymbols(connection: MarketConnection, query: string,
   })).filter(item => item.symbol) };
 }
 interface RawCandles { s?: string; t?: number[]; o?: number[]; h?: number[]; l?: number[]; c?: number[]; v?: number[]; }
+
+interface AlpacaRawBar { t?: string; o?: number; h?: number; l?: number; c?: number; v?: number; }
+interface AlpacaRawResponse { bars?: AlpacaRawBar[]; message?: string; }
+export async function getAlpacaCandles(
+  credentials: AlpacaCredentials,
+  symbol: string,
+  resolution: string,
+  from: number,
+  to: number,
+  signal?: AbortSignal,
+): Promise<{ symbol: string; resolution: string; candles: Candle[]; status: string }> {
+  const keyId = credentials.apiKeyId.trim();
+  const secret = credentials.apiSecret.trim();
+  if (!keyId || !secret) throw new MarketApiError("Add both Alpaca credentials in Settings to load chart history.");
+  const timeframe: Record<string, string> = {
+    "1": "1Min", "5": "5Min", "15": "15Min", "60": "1Hour", D: "1Day", W: "1Week",
+  };
+  const selectedTimeframe = timeframe[resolution];
+  if (!selectedTimeframe) throw new MarketApiError("The selected Alpaca chart interval is not supported.");
+  const url = new URL(`/v2/stocks/${encodeURIComponent(symbol)}/bars`, ALPACA_DATA_BASE);
+  url.searchParams.set("timeframe", selectedTimeframe);
+  url.searchParams.set("start", new Date(from * 1000).toISOString());
+  url.searchParams.set("end", new Date(to * 1000).toISOString());
+  url.searchParams.set("limit", "10000");
+  url.searchParams.set("feed", "iex");
+  url.searchParams.set("adjustment", "split");
+  url.searchParams.set("sort", "asc");
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "GET",
+      signal,
+      headers: {
+        Accept: "application/json",
+        "APCA-API-KEY-ID": keyId,
+        "APCA-API-SECRET-KEY": secret,
+      },
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new MarketApiError("The browser could not read Alpaca's response. Check the connection and browser CORS support, or use a server-side proxy.");
+  }
+  const body = await response.json().catch(() => null) as AlpacaRawResponse | null;
+  if (!response.ok) {
+    const fallback = response.status === 401 ? "Alpaca rejected the API key ID or secret. Check the credentials in Settings."
+      : response.status === 403 ? "Alpaca denied this data request. Check feed access and the account's market-data permissions."
+      : response.status === 429 ? "Alpaca rate limit reached. Wait before requesting more chart history."
+      : `Alpaca market-data request failed (HTTP ${response.status}).`;
+    throw new MarketApiError(body?.message || fallback, response.status);
+  }
+  const candles = (body?.bars ?? []).map(bar => ({
+    time: Math.floor(Date.parse(String(bar.t ?? "")) / 1000),
+    open: Number(bar.o), high: Number(bar.h), low: Number(bar.l),
+    close: Number(bar.c), volume: Number(bar.v ?? 0),
+  })).filter(candle => Object.values(candle).every(Number.isFinite) && candle.time > 0);
+  return { symbol, resolution, candles, status: candles.length ? "ok" : "no_data" };
+}
+
 export async function getCandles(connection: MarketConnection, symbol: string, resolution: string, from: number, to: number, signal?: AbortSignal): Promise<{ symbol: string; resolution: string; candles: Candle[]; status: string }> {
   const params = `symbol=${encodeURIComponent(symbol)}&resolution=${encodeURIComponent(resolution)}&from=${from}&to=${to}`;
   if (connection.mode === "worker") return request(connection, `/api/candles?${params}`, `/stock/candle?${params}`, signal);
