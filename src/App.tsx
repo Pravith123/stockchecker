@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { loadNamedWatchlists, loadActiveWatchlistId, saveNamedWatchlists, saveActiveWatchlistId, saveWatchlist, type SavedWatchlist } from "./data/watchlist";
 import { exponentialMovingAverage, relativeStrengthIndex, simpleMovingAverage } from "./lib/indicators";
 import { getAlpacaCandles, getCandles, getCompanyNews, getHealth, getMarketNews, getQuotes, getSavedAlpacaCredentials, getSavedApiKey, getSavedChartProvider, getSavedConnectionMode, getSavedGateway, normalizeGateway, saveAlpacaCredentials, saveApiKey, saveChartProvider, saveConnectionMode, saveGateway, searchSymbols, type ChartProvider } from "./services/marketApi";
@@ -65,23 +65,53 @@ function Watchlist({ symbols, quotes, selected, onSelect, onRemove }: {
     <div className="panel-foot"><span>{symbols.length} symbols</span><span className="provider-label">PROVIDER SNAPSHOTS</span></div>
   </section>;
 }
-function CandleChart({candles,showSma,showEma}:{candles:Candle[];showSma:boolean;showEma:boolean}) {
+function CandleChart({candles,showSma,showEma,resolution}:{candles:Candle[];showSma:boolean;showEma:boolean;resolution:string}) {
   const width=840,height=290,left=14,right=14,top=16,bottom=214,volBottom=270,plotWidth=width-left-right;
+  const [hoverIndex,setHoverIndex]=useState<number|null>(null);
   if(!candles.length)return <div className="chart-empty"><div className="chart-empty-mark"><Icon name="chart"/></div><b>Historical candles unavailable</b><span>No candles came back from Finnhub. Check the selected interval, symbol coverage and your account's historical-data access.</span></div>;
   const max=Math.max(...candles.map(c=>c.high));const min=Math.min(...candles.map(c=>c.low));const pad=Math.max((max-min)*.06,max*.001);
   const high=max+pad,low=Math.max(0,min-pad),range=high-low||1,maxVol=Math.max(1,...candles.map(c=>c.volume));
-  const x=(i:number)=>left+(i+.5)*(plotWidth/candles.length);const y=(p:number)=>top+((high-p)/range)*(bottom-top);
+  const cell=plotWidth/candles.length;
+  const x=(i:number)=>left+(i+.5)*cell;const y=(p:number)=>top+((high-p)/range)*(bottom-top);
   const closes=candles.map(c=>c.close),sma=simpleMovingAverage(closes,20),ema=exponentialMovingAverage(closes,20);
   const path=(values:(number|null)[])=>values.map((v,i)=>v===null?"":`${i===0||values[i-1]===null?"M":"L"} ${x(i).toFixed(2)} ${y(v).toFixed(2)}`).filter(Boolean).join(" ");
-  return <svg className="candle-chart" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label="Finnhub historical candlestick chart">
-    {[0,1,2,3,4].map(i=>{const yy=top+i/4*(bottom-top);return <g key={i}><line x1={left} x2={width-right} y1={yy} y2={yy} className="chart-grid"/><text x={width-right} y={yy-4} textAnchor="end" className="chart-label">{(high-i/4*range).toFixed(2)}</text></g>})}
-    {candles.map((c,i)=>{const xx=x(i),cell=plotWidth/candles.length,w=Math.max(2,Math.min(11,cell*.62)),up=c.close>=c.open,yy=y(Math.max(c.open,c.close)),hh=Math.max(1.4,y(Math.min(c.open,c.close))-yy),vh=c.volume/maxVol*(volBottom-bottom-8);return <g key={c.time}><line x1={xx} x2={xx} y1={y(c.high)} y2={y(c.low)} stroke={up?"#26c99a":"#f06470"} strokeWidth="1.2"/><rect x={xx-w/2} y={yy} width={w} height={hh} fill={up?"#26c99a":"#f06470"} rx=".6"/><rect x={xx-w/2} y={volBottom-vh} width={w} height={vh} fill={up?"#26c99a":"#f06470"} opacity=".35"/></g>})}
-    {showSma&&<path d={path(sma)} fill="none" stroke="#e6bd67" strokeWidth="1.7" vectorEffect="non-scaling-stroke"/>}
-    {showEma&&<path d={path(ema)} fill="none" stroke="#71adff" strokeWidth="1.7" vectorEffect="non-scaling-stroke"/>}
-    <line x1={left} x2={width-right} y1={bottom+3} y2={bottom+3} className="volume-separator"/>
-    <text x={left} y={height-5} className="chart-label">VOLUME</text>
-    <text x={width-right} y={height-5} textAnchor="end" className="chart-label">{new Date(candles[candles.length-1].time*1000).toLocaleDateString()}</text>
-  </svg>;
+  const handlePointerMove=(event:ReactPointerEvent<SVGSVGElement>)=>{
+    const rect=event.currentTarget.getBoundingClientRect();if(!rect.width)return;
+    const chartX=(event.clientX-rect.left)/rect.width*width;
+    const index=Math.max(0,Math.min(candles.length-1,Math.floor((chartX-left)/cell)));
+    setHoverIndex(index);
+  };
+  const point=hoverIndex===null?null:candles[hoverIndex];
+  const dateLabel=point?new Date(point.time*1000).toLocaleString(undefined,resolution==="D"||resolution==="W"
+    ?{month:"short",day:"2-digit",year:"numeric"}
+    :{month:"short",day:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}):"";
+  const barChange=point&&point.open!==0?(point.close/point.open-1)*100:0;
+  const hoverRows:[string,string][]=point&&hoverIndex!==null?[
+    ["OPEN",money(point.open)],["HIGH",money(point.high)],["LOW",money(point.low)],["CLOSE",money(point.close)],
+    ["VOLUME",point.volume.toLocaleString("en-US")],
+    ["BAR CHANGE",`${barChange>=0?"+":""}${barChange.toFixed(2)}%`],
+    ...(showSma?[[ "SMA 20",money(sma[hoverIndex]??undefined) ] as [string,string]]:[]),
+    ...(showEma?[[ "EMA 20",money(ema[hoverIndex]??undefined) ] as [string,string]]:[])
+  ]:[];
+  return <div className="candle-chart-interactive">
+    <svg className="candle-chart" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label="Historical candlestick chart. Hover over a candle to inspect its OHLCV data."
+      onPointerMove={handlePointerMove} onPointerLeave={()=>setHoverIndex(null)}>
+      {[0,1,2,3,4].map(i=>{const yy=top+i/4*(bottom-top);return <g key={i}><line x1={left} x2={width-right} y1={yy} y2={yy} className="chart-grid"/><text x={width-right} y={yy-4} textAnchor="end" className="chart-label">{(high-i/4*range).toFixed(2)}</text></g>})}
+      {candles.map((c,i)=>{const xx=x(i),w=Math.max(2,Math.min(11,cell*.62)),up=c.close>=c.open,yy=y(Math.max(c.open,c.close)),hh=Math.max(1.4,y(Math.min(c.open,c.close))-yy),vh=c.volume/maxVol*(volBottom-bottom-8);return <g key={c.time}><line x1={xx} x2={xx} y1={y(c.high)} y2={y(c.low)} stroke={up?"#26c99a":"#f06470"} strokeWidth="1.2"/><rect x={xx-w/2} y={yy} width={w} height={hh} fill={up?"#26c99a":"#f06470"} rx=".6"/><rect x={xx-w/2} y={volBottom-vh} width={w} height={vh} fill={up?"#26c99a":"#f06470"} opacity=".35"/></g>})}
+      {showSma&&<path d={path(sma)} fill="none" stroke="#e6bd67" strokeWidth="1.7" vectorEffect="non-scaling-stroke"/>}
+      {showEma&&<path d={path(ema)} fill="none" stroke="#71adff" strokeWidth="1.7" vectorEffect="non-scaling-stroke"/>}
+      <rect x={left} y={top} width={plotWidth} height={volBottom-top} fill="transparent" pointerEvents="all"/>
+      {point&&hoverIndex!==null&&<g pointerEvents="none"><line x1={x(hoverIndex)} x2={x(hoverIndex)} y1={top} y2={volBottom} stroke="#c1d5d1" strokeWidth="1" strokeDasharray="4 4" opacity=".8"/><line x1={left} x2={width-right} y1={y(point.close)} y2={y(point.close)} stroke="#c1d5d1" strokeWidth=".8" strokeDasharray="3 5" opacity=".45"/><circle cx={x(hoverIndex)} cy={y(point.close)} r="4" fill="#dcebe5" stroke="#173b30" strokeWidth="1.5"/></g>}
+      <line x1={left} x2={width-right} y1={bottom+3} y2={bottom+3} className="volume-separator"/>
+      <text x={left} y={height-5} className="chart-label">VOLUME</text>
+      <text x={width-right} y={height-5} textAnchor="end" className="chart-label">{new Date(candles[candles.length-1].time*1000).toLocaleDateString()}</text>
+    </svg>
+    {point&&<div className="chart-hover-card">
+      <div className="chart-hover-date"><b>{dateLabel}</b><span>{resolution==="D"?"1D":resolution==="W"?"1W":resolution==="60"?"1H":`${resolution}m`}</span></div>
+      <div className="chart-hover-grid">{hoverRows.map(([label,value])=><div className="chart-hover-cell" key={label}><span>{label}</span><b className={label==="BAR CHANGE"?(barChange>=0?"positive":"negative"):""}>{value}</b></div>)}</div>
+    </div>}
+    {!point&&<div className="chart-hover-hint">HOVER A CANDLE FOR OHLCV</div>}
+  </div>;
 }
 function ChartPanel({symbol,quote,candles,candleState,candleError,resolution,onResolution,refreshing,chartProvider}:{symbol:string;quote?:QuoteSnapshot;candles:Candle[];candleState:"idle"|"loading"|"ready"|"error";candleError:string;resolution:string;onResolution:(v:string)=>void;refreshing:boolean;chartProvider:ChartProvider}) {
   const [smaOn,setSmaOn]=useState(false);const [emaOn,setEmaOn]=useState(false);
@@ -93,7 +123,7 @@ function ChartPanel({symbol,quote,candles,candleState,candleError,resolution,onR
       <div className="segmented"><button className={smaOn?"active":""} onClick={()=>setSmaOn(v=>!v)}>SMA 20</button><button className={emaOn?"active":""} onClick={()=>setEmaOn(v=>!v)}>EMA 20</button></div></div>
     <div className="chart-status"><i className={candleState==="ready"?"good-dot":"warning-dot"}/>{candleState==="loading"?"LOADING HISTORICAL BARS":candleState==="ready"?(chartProvider==="alpaca"?"ALPACA IEX HISTORICAL OHLCV":"FINNHUB HISTORICAL OHLCV"):candleState==="error"?"HISTORY UNAVAILABLE":"NO HISTORICAL DATA"}{refreshing&&<span className="refreshing">QUOTE REFRESHING</span>}</div>
     {candleState==="error"&&<div className="chart-message">{candleError}</div>}
-    <div className="chart-wrap"><CandleChart candles={candles} showSma={smaOn} showEma={emaOn}/></div>
+    <div className="chart-wrap"><CandleChart candles={candles} showSma={smaOn} showEma={emaOn} resolution={resolution}/></div>
     <div className="chart-legend"><span><i className="legend-up"/>UP</span><span><i className="legend-down"/>DOWN</span>{smaOn&&<span><i className="legend-sma"/>SMA 20</span>}{emaOn&&<span><i className="legend-ema"/>EMA 20</span>}<span>RSI 14 <b>{rsi===null?"—":rsi.toFixed(1)}</b></span></div>
   </section>;
 }
