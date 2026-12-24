@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { loadNamedWatchlists, loadActiveWatchlistId, saveNamedWatchlists, saveActiveWatchlistId, saveWatchlist, type SavedWatchlist } from "./data/watchlist";
 import { exponentialMovingAverage, relativeStrengthIndex, simpleMovingAverage } from "./lib/indicators";
-import { getAlpacaCandles, getCandles, getCompanyNews, getHealth, getMarketNews, getQuotes, getSavedAlpacaCredentials, getSavedApiKey, getSavedChartProvider, getSavedConnectionMode, getSavedGateway, normalizeGateway, saveAlpacaCredentials, saveApiKey, saveChartProvider, saveConnectionMode, saveGateway, searchSymbols, type ChartProvider } from "./services/marketApi";
-import type { Candle, MarketNewsItem, QuoteSnapshot, SymbolSearchResult } from "./types";
+import { getAlpacaCandles, getAlpacaLatestQuote, getCandles, getCompanyNews, getHealth, getMarketNews, getQuotes, getSavedAlpacaCredentials, getSavedApiKey, getSavedChartProvider, getSavedConnectionMode, getSavedGateway, normalizeGateway, saveAlpacaCredentials, saveApiKey, saveChartProvider, saveConnectionMode, saveGateway, searchSymbols, type ChartProvider } from "./services/marketApi";
+import type { Candle, MarketNewsItem, QuoteSnapshot, SymbolSearchResult, TopOfBookQuote } from "./types";
 
 const money = (value?: number) => typeof value === "number" && Number.isFinite(value)
   ? value.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—";
@@ -133,6 +133,27 @@ function QuoteDetails({quote}:{quote?:QuoteSnapshot}) {
     <div className="metrics-grid">{metrics.map(([label,value])=><div className="metric" key={label}><span>{label}</span><b>{value}</b></div>)}</div>
     <div className="quote-timestamp"><span>PROVIDER TIMESTAMP</span><b>{quote?timeText(quote.timestamp):"—"}</b></div>
     <p className="micro-note">The quote snapshot endpoint does not supply bid/ask depth or consolidated time-and-sales. Those values are not fabricated.</p>
+  </section>;
+}
+
+function TopOfBookPanel({symbol,quote,state,error,onOpenSettings}:{symbol:string;quote:TopOfBookQuote|null;state:"missing"|"loading"|"ready"|"error";error:string;onOpenSettings:()=>void}) {
+  const spread=quote&&quote.bidPrice>0&&quote.askPrice>0?quote.askPrice-quote.bidPrice:null;
+  const quoteTime=quote?new Date(quote.timestamp*1000).toLocaleString():"—";
+  return <section className="panel top-book-panel">
+    <div className="panel-heading">
+      <div><div className="eyebrow">ALPACA · IEX FEED</div><h2>Top of Book <span className="book-level">LEVEL 1</span></h2></div>
+      <span className={state==="ready"?"book-state good":"book-state"}>{state==="ready"?"QUOTE RECEIVED":state==="loading"?"LOADING":state==="error"?"UNAVAILABLE":"NOT CONNECTED"}</span>
+    </div>
+    <div className="book-symbol-row"><b>{symbol||"—"}</b><span>Best displayed bid and ask</span></div>
+    {state==="missing"&&<div className="book-empty"><p>Add Alpaca credentials in Settings to view this symbol's latest IEX top-of-book quote.</p><button className="small-button primary" onClick={onOpenSettings}>OPEN SETTINGS</button></div>}
+    {state==="loading"&&<div className="book-empty">REQUESTING LATEST PROVIDER QUOTE…</div>}
+    {state==="error"&&<div className="book-empty"><p>{error}</p></div>}
+    {state==="ready"&&quote&&<div className="book-sides">
+      <div className="book-side bid-side"><div className="book-side-title">BID <span>BUYERS</span></div><b>{quote.bidPrice>0?money(quote.bidPrice):"NO BID"}</b><div>{quote.bidSize.toLocaleString("en-US")} SHARES</div><small>EXCHANGE {quote.bidExchange}</small></div>
+      <div className="book-side ask-side"><div className="book-side-title">ASK <span>SELLERS</span></div><b>{quote.askPrice>0?money(quote.askPrice):"NO ASK"}</b><div>{quote.askSize.toLocaleString("en-US")} SHARES</div><small>EXCHANGE {quote.askExchange}</small></div>
+    </div>}
+    {state==="ready"&&quote&&<div className="book-meta"><span>DISPLAYED SPREAD</span><b>{spread!==null?money(spread):"—"}</b><span>QUOTE TIME</span><b>{quoteTime}</b></div>}
+    <p className="book-disclaimer">Level 1 only: one best bid and one best ask from the IEX feed. This is not a full Level 2 order book or consolidated view of every exchange. No orders are submitted.</p>
   </section>;
 }
 
@@ -270,6 +291,29 @@ function OptionsBasicsPage() {
         <p>Displayed quotes can be delayed, incomplete, or stale.</p>
       </article>
     </section>
+    <section className="panel options-section">
+      <div className="panel-heading"><div><div className="eyebrow">VISUAL REFERENCE</div><h2>Illustrative P/L matrix</h2></div><span className="link-badge">STATIC EXAMPLE</span></div>
+      <p className="options-intro">This fixed diagram shows the kind of red/neutral/green layout used in a profit-and-loss matrix. It is not connected to a contract, position, live option prices, or market inputs. No profit or loss is calculated.</p>
+      <div className="pnl-matrix-wrap">
+        <div className="pnl-axis-label">TIME REMAINING</div>
+        <div className="pnl-matrix">
+          <div className="pnl-corner">PRICE SCENARIO</div>
+          {["MORE TIME","MIDPOINT","LESS TIME","EXPIRY"].map(label=><div className="pnl-col-label" key={label}>{label}</div>)}
+          {[
+            {price:"HIGHER",cells:["gain","gain","gain","gain"]},
+            {price:"ABOVE REF.",cells:["gain","gain","gain","gain"]},
+            {price:"NEAR REF.",cells:["loss","neutral","neutral","neutral"]},
+            {price:"BELOW REF.",cells:["loss","loss","loss","loss"]},
+            {price:"LOWER",cells:["loss","loss","loss","loss"]}
+          ].map(row=><div className="pnl-row" key={row.price}>
+            <div className="pnl-row-label">{row.price}</div>
+            {row.cells.map((kind,index)=><div className={`pnl-cell ${kind}`} key={row.price+"-"+index}><span>{kind==="gain"?"GAIN":kind==="loss"?"LOSS":"NEAR"}</span></div>)}
+          </div>)}
+        </div>
+        <div className="pnl-legend"><span><i className="pnl-swatch loss"/>ILLUSTRATIVE LOSS REGION</span><span><i className="pnl-swatch neutral"/>ILLUSTRATIVE NEUTRAL REGION</span><span><i className="pnl-swatch gain"/>ILLUSTRATIVE GAIN REGION</span></div>
+      </div>
+      <p className="pnl-static-note">Static visual only. The colors are generic labels, not output from an options strategy model.</p>
+    </section>
     <section className="panel options-risk-panel">
       <div className="options-risk-icon">!</div>
       <div><div className="eyebrow">IMPORTANT RISK NOTES</div><h2>Expiration, exercise and assignment are not small print</h2>
@@ -394,6 +438,9 @@ function App() {
   const [chartProvider,setChartProvider]=useState<ChartProvider>(getSavedChartProvider);
   const [watchlists,setWatchlists]=useState(loadNamedWatchlists);const [activeListId,setActiveListId]=useState(loadActiveWatchlistId);const [selected,setSelected]=useState("AAPL");
   const [quotes,setQuotes]=useState<Record<string,QuoteSnapshot>>({});
+  const [topBookQuote,setTopBookQuote]=useState<TopOfBookQuote|null>(null);
+  const [topBookState,setTopBookState]=useState<"missing"|"loading"|"ready"|"error">("missing");
+  const [topBookError,setTopBookError]=useState("");
   const [connection,setConnection]=useState<"missing"|"checking"|"connected"|"error">("missing");
   const [connectionError,setConnectionError]=useState("");const [lastRefresh,setLastRefresh]=useState(0);const [refreshing,setRefreshing]=useState(false);
   const [resolution,setResolution]=useState("D");const [candles,setCandles]=useState<Candle[]>([]);
@@ -429,6 +476,29 @@ function App() {
     void refresh();const timer=window.setInterval(()=>void refresh(),30_000);
     return()=>{active=false;controller.abort();window.clearInterval(timer);};
   },[connectionConfig,symbolKey,configured]);
+
+  useEffect(()=>{
+    if(!selected){setTopBookQuote(null);setTopBookState("missing");setTopBookError("");return;}
+    const hasCredentials=Boolean(alpacaCredentials.apiKeyId.trim()&&alpacaCredentials.apiSecret.trim());
+    if(!hasCredentials){setTopBookQuote(null);setTopBookState("missing");setTopBookError("");return;}
+    const controller=new AbortController();let active=true;let pending=false;
+    setTopBookQuote(null);setTopBookState("loading");setTopBookError("");
+    async function refreshTopBook(){
+      if(!active||pending)return;
+      pending=true;
+      try{
+        const result=await getAlpacaLatestQuote(alpacaCredentials,selected,controller.signal);
+        if(!active)return;
+        setTopBookQuote(result);setTopBookState("ready");setTopBookError("");
+      }catch(error){
+        if(!active||(error instanceof DOMException&&error.name==="AbortError"))return;
+        setTopBookState("error");setTopBookError(error instanceof Error?error.message:"Top-of-book request failed.");
+      }finally{pending=false;}
+    }
+    void refreshTopBook();
+    const timer=window.setInterval(()=>void refreshTopBook(),30_000);
+    return()=>{active=false;controller.abort();window.clearInterval(timer);};
+  },[selected,alpacaCredentials]);
 
   useEffect(()=>{
     if(!selected){setCandles([]);setCandleState("idle");setCandleError("");return;}
@@ -498,13 +568,13 @@ function App() {
           {searching&&<SearchPanel connection={connectionConfig} onAdd={addSymbol}/>}
           <div className="workspace-grid">
             <div className="left-column"><Watchlist symbols={watchlist} quotes={quotes} selected={selected} onSelect={setSelected} onRemove={removeSymbol}/><button className="add-symbol-button" onClick={()=>setSearching(v=>!v)}><Icon name="plus"/> FIND SYMBOL</button></div>
-            <div className="center-column"><ChartPanel symbol={selected} quote={quote} candles={candles} candleState={candleState} candleError={candleError} resolution={resolution} onResolution={setResolution} refreshing={refreshing} chartProvider={chartProvider}/><QuoteDetails quote={quote}/></div>
+            <div className="center-column"><ChartPanel symbol={selected} quote={quote} candles={candles} candleState={candleState} candleError={candleError} resolution={resolution} onResolution={setResolution} refreshing={refreshing} chartProvider={chartProvider}/><QuoteDetails quote={quote}/><TopOfBookPanel symbol={selected} quote={topBookQuote} state={topBookState} error={topBookError} onOpenSettings={()=>setActiveNav("Settings")}/></div>
             <div className="right-column">
               <section className="panel data-status-panel"><div className="panel-heading"><div><div className="eyebrow">DATA CONNECTION</div><h2>Feed status</h2></div><Badge state={connection}/></div>
                 <div className="connection-row"><span>Quote provider</span><b>Finnhub</b></div><div className="connection-row"><span>Connection</span><b>{connectionMode==="local"?(apiKey?"Browser-local key":"Key not saved"):(gateway?new URL(gateway).host:"Worker not configured")}</b></div><div className="connection-row"><span>Quote refresh</span><b>30 seconds</b></div><div className="connection-row"><span>Last request</span><b>{lastRefresh?new Date(lastRefresh).toLocaleTimeString():"—"}</b></div>
                 <button className="small-button full" onClick={()=>setActiveNav("Settings")}>CONFIGURE CONNECTION</button><p className="micro-note">Snapshots refresh every 30 seconds. This is polling, not a WebSocket stream.</p>
               </section>
-              <section className="panel market-notes"><div className="eyebrow">DATA INTEGRITY</div><h2>What this feed shows</h2><p>Last price, net change, session high/low, open and previous close from the provider.</p><p>Bid/ask, Level 2 depth, options analytics and consolidated time &amp; sales are not inferred or invented.</p></section>
+              <section className="panel market-notes"><div className="eyebrow">DATA INTEGRITY</div><h2>What this feed shows</h2><p>Last price, net change, session high/low, open and previous close from the provider.</p><p>Top of Book shows one provider-supplied IEX bid and ask level. Multi-level Level 2 depth and consolidated time &amp; sales are not available here.</p></section>
               <section className="panel research-actions"><div className="eyebrow">SYMBOL DISCOVERY</div><h2>Explore securities</h2><p>Search Finnhub's supported US symbols by ticker or company name.</p><button className="small-button primary full" onClick={()=>setSearching(v=>!v)}><Icon name="search"/> SEARCH SYMBOLS</button></section>
             </div>
           </div>
@@ -516,7 +586,7 @@ function App() {
         </>:
         activeNav==="Charts"?<>
           <div className="chart-symbol-bar"><span className="eyebrow">CHART SYMBOLS</span><div className="chart-symbol-pills">{watchlist.map(symbol=><button key={symbol} className={selected===symbol?"active":""} onClick={()=>setSelected(symbol)}>{symbol}</button>)}<button className="add-chart-symbol" onClick={()=>setActiveNav("Watchlists")}><Icon name="plus"/> MANAGE</button></div></div>
-          <div className="charts-page"><ChartPanel symbol={selected} quote={quote} candles={candles} candleState={candleState} candleError={candleError} resolution={resolution} onResolution={setResolution} refreshing={refreshing} chartProvider={chartProvider}/><QuoteDetails quote={quote}/></div>
+          <div className="charts-page"><ChartPanel symbol={selected} quote={quote} candles={candles} candleState={candleState} candleError={candleError} resolution={resolution} onResolution={setResolution} refreshing={refreshing} chartProvider={chartProvider}/><QuoteDetails quote={quote}/><TopOfBookPanel symbol={selected} quote={topBookQuote} state={topBookState} error={topBookError} onOpenSettings={()=>setActiveNav("Settings")}/></div>
         </>:
         activeNav==="Scanner"?<ScannerPage symbols={watchlist} quotes={quotes} selected={selected} onSelect={symbol=>{setSelected(symbol);setActiveNav("Charts");}}/>:
         activeNav==="News & Tape"?<NewsPage connection={connectionConfig} configured={configured} selected={selected} onOpenSettings={()=>setActiveNav("Settings")}/>:

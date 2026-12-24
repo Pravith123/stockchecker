@@ -1,4 +1,4 @@
-import type { ApiHealth, Candle, MarketNewsItem, QuoteSnapshot, SymbolSearchResult } from "../types";
+import type { ApiHealth, Candle, MarketNewsItem, QuoteSnapshot, SymbolSearchResult, TopOfBookQuote } from "../types";
 
 export type ConnectionMode = "local" | "worker";
 export interface MarketConnection { mode: ConnectionMode; apiKey: string; gateway: string; }
@@ -161,6 +161,67 @@ export async function searchSymbols(connection: MarketConnection, query: string,
   })).filter(item => item.symbol) };
 }
 interface RawCandles { s?: string; t?: number[]; o?: number[]; h?: number[]; l?: number[]; c?: number[]; v?: number[]; }
+
+interface AlpacaRawLatestQuoteResponse {
+  symbol?: string;
+  message?: string;
+  quote?: { bp?: number; bs?: number; bx?: string; ap?: number; as?: number; ax?: string; t?: string; };
+}
+export async function getAlpacaLatestQuote(
+  credentials: AlpacaCredentials,
+  symbol: string,
+  signal?: AbortSignal,
+): Promise<TopOfBookQuote> {
+  const keyId = credentials.apiKeyId.trim();
+  const secret = credentials.apiSecret.trim();
+  const normalizedSymbol = symbol.trim().toUpperCase();
+  if (!keyId || !secret) throw new MarketApiError("Add both Alpaca credentials in Settings to load top-of-book quotes.");
+  if (!/^[A-Z0-9.-]{1,20}$/.test(normalizedSymbol)) throw new MarketApiError("Enter a valid ticker symbol for the top-of-book quote.");
+  const url = new URL(`/v2/stocks/${encodeURIComponent(normalizedSymbol)}/quotes/latest`, ALPACA_DATA_BASE);
+  url.searchParams.set("feed", "iex");
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "GET",
+      signal,
+      headers: {
+        Accept: "application/json",
+        "APCA-API-KEY-ID": keyId,
+        "APCA-API-SECRET-KEY": secret,
+      },
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new MarketApiError("The browser could not read Alpaca's latest quote. Check the connection and CORS support.");
+  }
+  const body = await response.json().catch(() => null) as AlpacaRawLatestQuoteResponse | null;
+  if (!response.ok) {
+    const fallback = response.status === 401 ? "Alpaca rejected the API key ID or secret. Check the credentials in Settings."
+      : response.status === 403 ? "Alpaca denied this IEX quote request. Check the account's market-data permissions."
+      : response.status === 429 ? "Alpaca rate limit reached. Wait before refreshing top-of-book."
+      : `Alpaca quote request failed (HTTP ${response.status}).`;
+    throw new MarketApiError(body?.message || fallback, response.status);
+  }
+  const quote = body?.quote;
+  const bidPrice = Number(quote?.bp);
+  const bidSize = Number(quote?.bs);
+  const askPrice = Number(quote?.ap);
+  const askSize = Number(quote?.as);
+  const timestamp = Date.parse(String(quote?.t ?? ""));
+  if (![bidPrice,bidSize,askPrice,askSize,timestamp].every(Number.isFinite) || timestamp <= 0) {
+    throw new MarketApiError("Alpaca returned an incomplete latest quote for this symbol.");
+  }
+  return {
+    symbol: normalizedSymbol,
+    bidPrice,
+    bidSize,
+    bidExchange: String(quote?.bx ?? "—"),
+    askPrice,
+    askSize,
+    askExchange: String(quote?.ax ?? "—"),
+    timestamp: Math.floor(timestamp / 1000),
+  };
+}
 
 interface AlpacaRawBar { t?: string; o?: number; h?: number; l?: number; c?: number; v?: number; }
 interface AlpacaRawResponse { bars?: AlpacaRawBar[]; message?: string; }

@@ -14,7 +14,7 @@ A desktop-first, read-only market research workstation built with React, TypeScr
 - A watchlist-scoped quote scanner with filters for direction, percent move and sorting.
 - A dedicated chart desk with active-list symbol switching.
 - Market headlines and selected-company news from Finnhub, through either local-key or Worker mode.
-- Educational options concepts reference covering contract terminology, Greeks, volatility, liquidity, expiration, exercise and assignment risks.
+- Educational options concepts reference covering contract terminology, Greeks, volatility, liquidity, expiration, exercise and assignment risks, plus a fixed illustrative P/L matrix with no live inputs or calculations.
 - First-visit market-risk notice explaining informational-only use, user responsibility for decisions, data limitations and the limits of the acknowledgement.
 - No mock account, demo balance, synthetic quote engine, fake depth or order ticket.
 - GitHub Actions type-check, Worker security tests, production build and GitHub Pages deployment.
@@ -57,6 +57,7 @@ GitHub Actions verifies TypeScript, runs Worker security tests, builds the produ
 
 - The scanner filters only symbols in the active saved watchlist. It is not an exchange-wide screener and does not emit buy/sell signals.
 - News links open original publisher pages. The news reader is not consolidated time-and-sales.
-- Options content is an educational reference only; there is no option-chain lookup, strategy builder, optimizer, probability-of-profit estimate, options flow, or contract-selection tool.
+- Top of Book uses Alpaca IEX latest-quote data for one best bid and one best ask with displayed sizes. It is Level 1 only, not multi-level Level 2 market depth.
+- Options content is an educational reference only. The P/L matrix is a fixed visual example, not a strategy payoff calculation; there is no option-chain lookup, strategy builder, optimizer, probability-of-profit estimate, options flow, or contract-selection tool.
 - The app remains read-only. It does not connect to trading, account, order or position endpoints, and contains no simulated portfolio.
-- Quotes are periodic REST snapshots; no live WebSocket tape or Level 2 order book is claimed.
+- Quotes are periodic REST snapshots; no live WebSocket tape or Level 2 order book is claimed. Top-of-book quotes refresh every 30 seconds when Alpaca credentials and feed access are configured.

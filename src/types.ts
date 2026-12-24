@@ -18,3 +18,14 @@ export interface MarketNewsItem {
   summary: string;
   url: string;
 }
+
+export interface TopOfBookQuote {
+  symbol: string;
+  bidPrice: number;
+  bidSize: number;
+  bidExchange: string;
+  askPrice: number;
+  askSize: number;
+  askExchange: string;
+  timestamp: number;
+}

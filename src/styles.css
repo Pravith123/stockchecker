@@ -502,3 +502,47 @@ a{color:var(--blue)}
   .risk-notice-dialog h2{font-size:20px}
   .risk-notice-dialog p{font-size:10px}
 }
+
+
+/* Alpaca IEX Level 1 top-of-book panel */
+.top-book-panel{padding:15px}
+.book-level{display:inline-block;margin-left:6px;padding:3px 5px;border:1px solid #456a58;border-radius:4px;color:#9bd5b8;font-size:7px;letter-spacing:.1em;vertical-align:middle}
+.book-state{color:#caa76d;font-size:7px;font-weight:700;letter-spacing:.1em}
+.book-state.good{color:#83d4ad}
+.book-symbol-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #293740;color:#7d9199;font-size:8px}
+.book-symbol-row b{font:600 10px "DM Mono",monospace;color:#e3ecee}
+.book-sides{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.book-side{min-width:0;padding:13px;border:1px solid #2b3d43;border-radius:7px;background:#0c171c}
+.book-side.bid-side{border-top:2px solid #2f9c76}
+.book-side.ask-side{border-top:2px solid #c65c68}
+.book-side-title{display:flex;justify-content:space-between;gap:7px;color:#a3d8bb;font-size:8px;font-weight:800;letter-spacing:.12em}
+.ask-side .book-side-title{color:#e7a0a5}
+.book-side-title span{color:#778b92;font-weight:600}
+.book-side>b{display:block;margin:10px 0 6px;font:600 17px "DM Mono",monospace;color:#e4eeee}
+.book-side>div:nth-of-type(2){font:500 9px "DM Mono",monospace;color:#aab9bc}
+.book-side small{display:block;margin-top:7px;color:#71868f;font-size:7px;letter-spacing:.08em}
+.book-meta{display:grid;grid-template-columns:1fr auto;gap:8px;padding:10px 2px;border-top:1px solid #293740;margin-top:10px}
+.book-meta span{color:#758990;font-size:7px;font-weight:700;letter-spacing:.1em}
+.book-meta b{color:#cedcdb;font:500 8px "DM Mono",monospace;text-align:right}
+.book-disclaimer{margin:10px 0 0;color:#768992;font-size:8px;line-height:1.65}
+.book-empty{padding:12px 0;color:#8b9ca2;font-size:9px;line-height:1.65}
+.book-empty p{margin:0 0 10px}
+@media(max-width:650px){.book-side{padding:10px}.book-side>b{font-size:14px}.book-symbol-row{align-items:flex-start;flex-direction:column;gap:3px}}
+
+/* Static P/L matrix visual reference. No inputs or price calculations. */
+.pnl-matrix-wrap{overflow-x:auto;padding:12px;border:1px solid #293b43;border-radius:8px;background:#0b1419}
+.pnl-axis-label{margin:0 0 7px 95px;color:#72878f;font-size:7px;font-weight:700;letter-spacing:.12em}
+.pnl-matrix{display:grid;grid-template-columns:94px repeat(4,minmax(80px,1fr));gap:4px;min-width:470px}
+.pnl-corner,.pnl-col-label,.pnl-row-label{display:flex;align-items:center;justify-content:center;text-align:center;padding:8px 5px;color:#7c9098;font-size:7px;font-weight:800;letter-spacing:.08em}
+.pnl-col-label{border-bottom:1px solid #34464d}
+.pnl-row{display:contents}
+.pnl-row-label{justify-content:flex-start;padding-left:7px;border-right:1px solid #34464d}
+.pnl-cell{min-height:47px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.035);border-radius:4px;font:700 8px "DM Mono",monospace;letter-spacing:.08em}
+.pnl-cell.gain{background:rgba(31,133,93,.28);color:#9ce0bd}
+.pnl-cell.neutral{background:rgba(144,153,147,.15);color:#c1ccc5}
+.pnl-cell.loss{background:rgba(170,65,76,.25);color:#e5a2a7}
+.pnl-legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px}
+.pnl-legend span{display:flex;align-items:center;gap:6px;color:#7f9299;font-size:7px;font-weight:700;letter-spacing:.07em}
+.pnl-swatch{width:8px;height:8px;border-radius:2px}
+.pnl-swatch.loss{background:#b95a64}.pnl-swatch.neutral{background:#8c9a92}.pnl-swatch.gain{background:#26875e}
+.pnl-static-note{margin:10px 0 0;color:#8b999e;font-size:8px;line-height:1.6}
