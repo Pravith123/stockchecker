@@ -64,7 +64,7 @@ function Watchlist({ symbols, quotes, selected, onSelect, onRemove }: {
 }
 function CandleChart({candles,showSma,showEma}:{candles:Candle[];showSma:boolean;showEma:boolean}) {
   const width=840,height=290,left=14,right=14,top=16,bottom=214,volBottom=270,plotWidth=width-left-right;
-  if(!candles.length)return <div className="chart-empty"><div className="chart-empty-mark"><Icon name="chart"/></div><b>Historical candles unavailable</b><span>Connect the Finnhub Worker and confirm that the account includes stock candle history.</span></div>;
+  if(!candles.length)return <div className="chart-empty"><div className="chart-empty-mark"><Icon name="chart"/></div><b>Historical candles unavailable</b><span>No candles came back from Finnhub. Check the selected interval, symbol coverage and your account's historical-data access.</span></div>;
   const max=Math.max(...candles.map(c=>c.high));const min=Math.min(...candles.map(c=>c.low));const pad=Math.max((max-min)*.06,max*.001);
   const high=max+pad,low=Math.max(0,min-pad),range=high-low||1,maxVol=Math.max(1,...candles.map(c=>c.volume));
   const x=(i:number)=>left+(i+.5)*(plotWidth/candles.length);const y=(p:number)=>top+((high-p)/range)*(bottom-top);
