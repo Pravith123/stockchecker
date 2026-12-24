@@ -308,3 +308,5 @@ a{color:var(--blue)}
   .statusbar{padding:6px 10px;flex-wrap:wrap;justify-content:flex-start;gap:8px 14px}
   .statusbar span:nth-child(2),.statusbar span:nth-child(3){display:none}
 }
+
+.tiny{font-size:8px;letter-spacing:.08em}

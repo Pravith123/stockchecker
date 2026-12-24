@@ -1,16 +1,17 @@
 # Stock Checker
 
-A desktop-first, read-only market research terminal built with React, TypeScript and Vite.
+A desktop-first, read-only market research workstation built with React, TypeScript and Vite.
 
-## Current release: Phase 2
+## Current release: Phase 4
 
-- Professional dark workspace with linked symbol panels.
-- No mock account, demo balance, synthetic quote engine, fake depth or order ticket on the main workspace.
-- Finnhub symbol search, quote snapshots and historical OHLCV through either a browser-local API key or an optional server-side Cloudflare Worker.
-- Candlestick chart with volume bars, SMA 20 and EMA 20 overlays, plus RSI 14 readout.
-- Browser-persisted watchlist.
-- Data connection status, provider timestamps and honest no-data states.
-- Settings tab with browser-local token storage and optional secure Worker mode.
+- Refined dark workstation UI with responsive navigation, quote ribbon, watchlist, chart workspace and connection panels.
+- Finnhub symbol search and quote snapshots.
+- Selectable historical-candle source: Finnhub or Alpaca.
+- Alpaca historical stock bars use the IEX feed and support 1-minute, 5-minute, 15-minute, hourly, daily and weekly intervals.
+- Optional browser-local Alpaca API key ID and secret fields in Settings. Credentials are stored in this browser's localStorage and are never committed to the repository.
+- Candlestick chart with volume, SMA 20, EMA 20 and RSI 14.
+- Browser-persisted watchlist and provider connection preferences.
+- No mock account, demo balance, synthetic quote engine, fake depth or order ticket.
 - GitHub Actions type-check, Worker security tests, production build and GitHub Pages deployment.
 
 ## Run frontend
@@ -20,22 +21,32 @@ A desktop-first, read-only market research terminal built with React, TypeScript
 
 ## Configure market data
 
-Open Stock Checker → Settings → Local API key to paste a Finnhub token. The app stores it in this browser's localStorage and uses it only for requests made by this browser. The key is not added to frontend source, committed to Git, or placed in a VITE_ variable.
+### Finnhub quotes and search
 
-**Local-key security note:** in browser-local mode, Finnhub accepts the token as a query parameter. That means it can be visible in browser network tools and to scripts/extensions that can inspect this page or browser profile. Use only on a trusted personal device. For a shared device or a more strongly separated setup, select Secure Worker instead, follow worker/README.md, and store FINNHUB_TOKEN as a Cloudflare Worker secret.
+Open Stock Checker → Settings → Local API key to save a Finnhub token in this browser. Alternatively, select Secure Worker and configure the Worker URL. The Finnhub token is not committed to Git or placed in a VITE_ variable.
+
+In browser-local mode, Finnhub accepts the token as a query parameter. It can be visible in browser network tools and to scripts/extensions that can inspect this page or browser profile. Use only on a trusted personal device.
+
+### Alpaca chart history
+
+Open Settings → Chart history provider → Alpaca · IEX, enter the API key ID and secret, then choose Save Locally. The app calls only the Alpaca historical market-data bars endpoint and requests the IEX feed. It does not call trading, account, order or position endpoints.
+
+Both Alpaca values are stored in this browser's localStorage. This is convenient for a personal workstation but is not secure secret storage: page scripts and anyone with access to this browser profile may be able to read them. Never paste credentials into chat, commit them to Git, or use this setting on a shared/untrusted device. A server-side proxy with secrets stored on the server is safer for shared access.
+
+Alpaca's Basic market-data plan is IEX-only for US equities, rather than the consolidated SIP feed, and its historical-data access has a recent-data limitation. Feed coverage, history windows, permissions and request limits depend on the current Alpaca plan. A 1-minute interval is supported by the bars API, but the available rows depend on the account's data access.
 
 ## Data integrity
 
-- Every quote displayed comes from Finnhub through the selected browser-local or Worker connection.
+- Quote snapshots and symbol search use Finnhub through the selected Finnhub connection.
+- Historical candles use the chart provider selected in Settings.
 - No prices or candles are generated when provider data is unavailable.
-- Quote snapshots refresh every 30 seconds and show the provider timestamp. This is polling, not streaming.
-- Finnhub marks /stock/candle as Premium in its current API documentation; candle access depends on account entitlements.
-- Finnhub's quote endpoint does not include bid/ask depth or a consolidated trade tape. Stock Checker does not invent these values.
-- This website is informational. It cannot place orders or connect to a brokerage.
+- Quote snapshots refresh every 30 seconds and show provider timestamps. This is polling, not streaming.
+- Bid/ask depth and consolidated time-and-sales are not inferred or invented.
+- This website is informational and read-only. It cannot place orders or connect to a trading account.
 
 ## Deployment
 
-GitHub Actions verifies TypeScript and the production build, then deploys dist to GitHub Pages on pushes to main.
+GitHub Actions verifies TypeScript, runs Worker security tests, builds the production frontend and deploys `dist` to GitHub Pages on pushes to `main`.
 
 ## Optional future module
 
