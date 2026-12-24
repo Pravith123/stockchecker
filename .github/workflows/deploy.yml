@@ -30,6 +30,8 @@ jobs:
         run: npm install
       - name: Type-check
         run: npm run typecheck
+      - name: Test market-data Worker
+        run: npm run test:worker
       - name: Production build
         run: npm run build
       - name: Upload Pages artifact

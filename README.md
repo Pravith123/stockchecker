@@ -10,7 +10,7 @@ A desktop-first, read-only market research terminal built with React, TypeScript
 - Candlestick chart with volume bars, SMA 20 and EMA 20 overlays, plus RSI 14 readout.
 - Browser-persisted watchlist.
 - Data connection status, provider timestamps and honest no-data states.
-- GitHub Actions type-check, production build and GitHub Pages deployment.
+- GitHub Actions type-check, Worker security tests, production build and GitHub Pages deployment.
 
 ## Run frontend
 
