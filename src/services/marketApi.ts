@@ -224,8 +224,8 @@ interface RawNewsItem {
   category?: string; datetime?: number; headline?: string; id?: number;
   related?: string; source?: string; summary?: string; url?: string;
 }
-function normalizeNews(items: unknown): MarketNewsItem[] {
-  if (!Array.isArray(items)) return [];
+function normalizeNews(payload: unknown): MarketNewsItem[] {
+  const items = Array.isArray(payload) ? payload : (payload && typeof payload === "object" && Array.isArray((payload as { items?: unknown }).items) ? (payload as { items: unknown[] }).items : []);
   return items.map((raw) => {
     const item = raw as RawNewsItem;
     return {
