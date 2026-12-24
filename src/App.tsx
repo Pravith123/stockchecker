@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { loadWatchlist, saveWatchlist } from "./data/watchlist";
 import { exponentialMovingAverage, relativeStrengthIndex, simpleMovingAverage } from "./lib/indicators";
-import { getCandles, getHealth, getQuotes, getSavedGateway, normalizeGateway, saveGateway, searchSymbols, MarketApiError } from "./services/marketApi";
+import { getCandles, getHealth, getQuotes, getSavedApiKey, getSavedConnectionMode, getSavedGateway, normalizeGateway, saveApiKey, saveConnectionMode, saveGateway, searchSymbols } from "./services/marketApi";
 import type { Candle, QuoteSnapshot, SymbolSearchResult } from "./types";
 
 const money = (value?: number) => typeof value === "number" && Number.isFinite(value)
@@ -25,18 +25,19 @@ function Badge({ state }: { state:"missing"|"checking"|"connected"|"error" }) {
   const label = state==="connected"?"FINNHUB CONNECTED":state==="checking"?"CONNECTING":state==="error"?"GATEWAY ERROR":"DATA NOT CONNECTED";
   return <span className={`status-pill status-${state}`}><i/>{label}</span>;
 }
-function SearchPanel({ gateway, onAdd }: { gateway:string; onAdd:(result:SymbolSearchResult)=>void }) {
+function SearchPanel({ connection, onAdd }: { connection: { mode:"local"|"worker"; apiKey:string; gateway:string }; onAdd:(result:SymbolSearchResult)=>void }) {
+  const configured = connection.mode === "local" ? Boolean(connection.apiKey) : Boolean(connection.gateway);
   const [query,setQuery]=useState(""); const [results,setResults]=useState<SymbolSearchResult[]>([]);
   const [loading,setLoading]=useState(false); const [error,setError]=useState("");
   async function submit(event:FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if(!query.trim()||!gateway) return; setLoading(true);setError("");
-    try { const data=await searchSymbols(gateway,query.trim());setResults(data.results.slice(0,12));if(!data.results.length)setError("No matching US symbols found."); }
+    event.preventDefault(); if(!query.trim()||!configured) return; setLoading(true);setError("");
+    try { const data=await searchSymbols(connection,query.trim());setResults(data.results.slice(0,12));if(!data.results.length)setError("No matching US symbols found."); }
     catch(err){setError(err instanceof Error?err.message:"Symbol search failed.");} finally {setLoading(false);}
   }
   return <section className="panel search-panel">
     <div className="panel-heading"><div><div className="eyebrow">FINNHUB SYMBOL LOOKUP</div><h2>Find a stock or ETF</h2></div><span className="link-badge">US LISTINGS</span></div>
-    <form className="symbol-search" onSubmit={submit}><Icon name="search"/><input value={query} onChange={e=>setQuery(e.target.value)} disabled={!gateway} placeholder="Search by ticker or company name…"/><button className="small-button primary" disabled={!gateway||loading||!query.trim()}>{loading?"SEARCHING":"SEARCH"}</button></form>
-    {!gateway&&<p className="search-help">Configure the market-data gateway to enable provider-backed search.</p>}
+    <form className="symbol-search" onSubmit={submit}><Icon name="search"/><input value={query} onChange={e=>setQuery(e.target.value)} disabled={!configured} placeholder="Search by ticker or company name…"/><button className="small-button primary" disabled={!configured||loading||!query.trim()}>{loading?"SEARCHING":"SEARCH"}</button></form>
+    {!configured&&<p className="search-help">Add a Finnhub key in Settings to enable provider-backed search.</p>}
     {error&&<p className="inline-error">{error}</p>}
     {results.length>0&&<div className="search-results">{results.map(item=><button key={item.symbol} className="search-result" onClick={()=>{onAdd(item);setQuery("");setResults([]);}}><span><b>{item.displaySymbol||item.symbol}</b><small>{item.description}</small></span><span className="result-type">{item.type||"SECURITY"} <Icon name="plus"/></span></button>)}</div>}
   </section>;
@@ -101,20 +102,75 @@ function QuoteDetails({quote}:{quote?:QuoteSnapshot}) {
     <p className="micro-note">The quote snapshot endpoint does not supply bid/ask depth or consolidated time-and-sales. Those values are not fabricated.</p>
   </section>;
 }
-function GatewayDialog({value,onClose,onSave}:{value:string;onClose:()=>void;onSave:(v:string)=>void}) {
-  const [draft,setDraft]=useState(value);const [error,setError]=useState("");
-  function submit(event:FormEvent<HTMLFormElement>){event.preventDefault();try{onSave(normalizeGateway(draft));}catch(err){setError(err instanceof Error?err.message:"Invalid Worker URL.");}}
-  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><form className="gateway-dialog" onSubmit={submit}>
-    <div className="panel-heading"><div><div className="eyebrow">CONNECTION SETTINGS</div><h2>Market-data gateway</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><Icon name="x"/></button></div>
-    <p>Enter your Cloudflare Worker HTTPS URL. The Finnhub API key belongs in the Worker secret store, not in this browser app.</p>
-    <label className="field-label" htmlFor="gateway-url">WORKER URL</label><input id="gateway-url" className="control" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="https://stock-checker-market-api.example.workers.dev" autoFocus/>
-    {error&&<p className="inline-error">{error}</p>}<div className="dialog-actions"><button type="button" className="small-button" onClick={onClose}>CANCEL</button><button className="small-button primary">SAVE GATEWAY</button></div>
-    <div className="dialog-note">Deployment instructions: worker/README.md</div>
-  </form></div>;
+function SettingsPage({ mode, apiKey, gateway, onModeChange, onApiKeySave, onGatewaySave }: {
+  mode:"local"|"worker"; apiKey:string; gateway:string;
+  onModeChange:(mode:"local"|"worker")=>void;
+  onApiKeySave:(key:string)=>void; onGatewaySave:(url:string)=>void;
+}) {
+  const [keyDraft,setKeyDraft]=useState(apiKey);
+  const [gatewayDraft,setGatewayDraft]=useState(gateway);
+  const [showKey,setShowKey]=useState(false);
+  const [message,setMessage]=useState("");
+  const [error,setError]=useState("");
+  function saveKey(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(""); setMessage("");
+    try { onApiKeySave(keyDraft.trim()); setMessage(keyDraft.trim() ? "API key saved in this browser." : "Local API key cleared."); }
+    catch (err) { setError(err instanceof Error ? err.message : "Could not save the API key."); }
+  }
+  function saveWorker(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(""); setMessage("");
+    try { onGatewaySave(normalizeGateway(gatewayDraft)); setMessage(gatewayDraft.trim() ? "Secure Worker URL saved in this browser." : "Worker URL cleared."); }
+    catch (err) { setError(err instanceof Error ? err.message : "Invalid Worker URL."); }
+  }
+  return <div className="settings-layout">
+    <section className="panel settings-panel">
+      <div className="panel-heading"><div><div className="eyebrow">PREFERENCES / DATA SOURCE</div><h2>Market-data connection</h2></div><Badge state={mode==="local"?(apiKey?"connected":"missing"):(gateway?"checking":"missing")}/></div>
+      <p className="settings-intro">Choose how this browser connects to Finnhub. Your settings stay in this browser profile and are not committed to GitHub.</p>
+      <div className="settings-mode-grid">
+        <button type="button" className={mode==="local"?"mode-card selected":"mode-card"} onClick={()=>{onModeChange("local");setMessage("");}}>
+          <span className="mode-card-icon"><Icon name="settings"/></span><b>Local API key</b><small>Paste a Finnhub key and store it in this browser.</small><i>{mode==="local"?"SELECTED":"SELECT"}</i>
+        </button>
+        <button type="button" className={mode==="worker"?"mode-card selected":"mode-card"} onClick={()=>{onModeChange("worker");setMessage("");}}>
+          <span className="mode-card-icon"><Icon name="grid"/></span><b>Secure Worker</b><small>Use a Cloudflare Worker with its own server-side secret.</small><i>{mode==="worker"?"SELECTED":"SELECT"}</i>
+        </button>
+      </div>
+      {mode==="local" ? <form className="settings-form" onSubmit={saveKey}>
+        <label className="field-label" htmlFor="finnhub-local-key">FINNHUB API KEY</label>
+        <div className="secret-input-row">
+          <input id="finnhub-local-key" className="control secret-input" type={showKey?"text":"password"} value={keyDraft} onChange={e=>setKeyDraft(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Paste your Finnhub API key"/>
+          <button type="button" className="small-button" onClick={()=>setShowKey(v=>!v)}>{showKey?"HIDE":"REVEAL"}</button>
+        </div>
+        <div className="settings-actions">
+          <button className="small-button primary" type="submit">SAVE LOCALLY</button>
+          <button className="small-button danger" type="button" onClick={()=>{setKeyDraft("");onApiKeySave("");setMessage("Local API key cleared.");setError("");}}>CLEAR KEY</button>
+          <span className="saved-indicator">{apiKey?"KEY SAVED IN THIS BROWSER":"NO LOCAL KEY SAVED"}</span>
+        </div>
+        <div className="local-key-warning"><b>LOCAL STORAGE NOTICE</b><p>The key is stored in this browser's localStorage, not in GitHub. Finnhub browser requests attach it as a URL parameter, which may be visible in browser network tools. Anyone who can use this browser profile or run scripts on this page may be able to access it. Use this mode only on a device and browser profile you trust.</p></div>
+      </form> : <form className="settings-form" onSubmit={saveWorker}>
+        <label className="field-label" htmlFor="worker-url">CLOUDFLARE WORKER URL</label>
+        <input id="worker-url" className="control" value={gatewayDraft} onChange={e=>setGatewayDraft(e.target.value)} placeholder="https://stock-checker-market-api.example.workers.dev"/>
+        <div className="settings-actions"><button className="small-button primary" type="submit">SAVE WORKER URL</button><span className="saved-indicator">{gateway?"WORKER URL SAVED":"NO WORKER URL SAVED"}</span></div>
+        <p className="micro-note">The Finnhub token is configured as a Cloudflare Worker secret. Deployment steps are in worker/README.md.</p>
+      </form>}
+      {message&&<p className="settings-success">{message}</p>}
+      {error&&<p className="inline-error">{error}</p>}
+    </section>
+    <aside className="panel settings-side-panel">
+      <div className="eyebrow">CONNECTION SUMMARY</div><h2>Current configuration</h2>
+      <div className="connection-row"><span>Mode</span><b>{mode==="local"?"Browser-local key":"Secure Worker"}</b></div>
+      <div className="connection-row"><span>Local key</span><b>{apiKey?"Saved":"Not saved"}</b></div>
+      <div className="connection-row"><span>Worker URL</span><b>{gateway?"Saved":"Not configured"}</b></div>
+      <div className="connection-row"><span>Storage</span><b>This browser only</b></div>
+      <div className="settings-help"><b>Recommended for personal use</b><p>Local mode is convenient for one trusted device. Secure Worker mode is the better choice for shared devices or a public-facing setup.</p></div>
+      <div className="settings-help"><b>Data availability</b><p>Finnhub plan limits still apply. Historical stock candles require Premium access on Finnhub.</p></div>
+    </aside>
+  </div>;
 }
 
 function App() {
-  const [gateway,setGateway]=useState(getSavedGateway);const [dialog,setDialog]=useState(false);
+  const [gateway,setGateway]=useState(getSavedGateway);
+  const [apiKey,setApiKey]=useState(getSavedApiKey);
+  const [connectionMode,setConnectionMode]=useState(getSavedConnectionMode);
   const [watchlist,setWatchlist]=useState(loadWatchlist);const [selected,setSelected]=useState("AAPL");
   const [quotes,setQuotes]=useState<Record<string,QuoteSnapshot>>({});
   const [connection,setConnection]=useState<"missing"|"checking"|"connected"|"error">("missing");
@@ -123,17 +179,19 @@ function App() {
   const [candleState,setCandleState]=useState<"idle"|"loading"|"ready"|"error">("idle");const [candleError,setCandleError]=useState("");
   const [activeNav,setActiveNav]=useState("Workspace");const [searching,setSearching]=useState(false);
   const symbolKey=watchlist.join(",");
+  const connectionConfig=useMemo(()=>({mode:connectionMode,apiKey,gateway}),[connectionMode,apiKey,gateway]);
+  const configured=connectionMode==="local"?Boolean(apiKey):Boolean(gateway);
   useEffect(()=>saveWatchlist(watchlist),[watchlist]);
 
   useEffect(()=>{
-    if(!gateway){setConnection("missing");setConnectionError("");setQuotes({});return;}
+    if(!configured){setConnection("missing");setConnectionError("");setQuotes({});return;}
     const controller=new AbortController();let active=true;
     async function refresh(){
       if(!active)return;setRefreshing(true);
       try{
-        const health=await getHealth(gateway,controller.signal);
-        if(!health.configured)throw new MarketApiError("Finnhub token is not configured in the Worker.");
-        const response=await getQuotes(gateway,watchlist,controller.signal);
+        const health=await getHealth(connectionConfig,controller.signal);
+        if(!health.configured)throw new Error("The selected Finnhub connection is not configured.");
+        const response=await getQuotes(connectionConfig,watchlist,controller.signal);
         if(!active)return;
         setQuotes(current=>({...current,...Object.fromEntries(response.results.map(q=>[q.symbol,q]))}));
         setLastRefresh(Date.now());setConnection(response.results.length?"connected":"error");
@@ -145,30 +203,31 @@ function App() {
     }
     void refresh();const timer=window.setInterval(()=>void refresh(),30_000);
     return()=>{active=false;controller.abort();window.clearInterval(timer);};
-  // Quote state is output-only and intentionally excluded to avoid recreating the polling timer.
-  },[gateway,symbolKey]);
+  },[connectionConfig,symbolKey,configured]);
 
   useEffect(()=>{
-    if(!gateway){setCandles([]);setCandleState("idle");setCandleError("");return;}
+    if(!configured){setCandles([]);setCandleState("idle");setCandleError("");return;}
     const controller=new AbortController();setCandleState("loading");setCandleError("");
     const now=Math.floor(Date.now()/1000);
     const ranges:Record<string,number>={"1":2*86400,"5":7*86400,"15":14*86400,"60":30*86400,D:365*86400,W:5*365*86400};
-    void getCandles(gateway,selected,resolution,now-ranges[resolution],now,controller.signal)
+    void getCandles(connectionConfig,selected,resolution,now-ranges[resolution],now,controller.signal)
       .then(result=>{setCandles(result.candles);setCandleState(result.candles.length?"ready":"error");if(!result.candles.length)setCandleError("Finnhub returned no candles for this symbol and interval.");})
       .catch(err=>{if(err instanceof DOMException&&err.name==="AbortError")return;setCandles([]);setCandleState("error");setCandleError(err instanceof Error?err.message:"Historical data request failed.");});
     return()=>controller.abort();
-  },[gateway,selected,resolution]);
+  },[connectionConfig,configured,selected,resolution]);
 
-  function setGatewayUrl(value:string){saveGateway(value);setGateway(value);setQuotes({});setDialog(false);}
+  function setApiKeyLocally(value:string){saveApiKey(value);setApiKey(value);if(value){saveConnectionMode("local");setConnectionMode("local");}setQuotes({});}
+  function setWorkerUrl(value:string){saveGateway(value);setGateway(value);if(value){saveConnectionMode("worker");setConnectionMode("worker");}setQuotes({});}
+  function changeConnectionMode(value:"local"|"worker"){saveConnectionMode(value);setConnectionMode(value);setQuotes({});}
   function addSymbol(result:SymbolSearchResult){const symbol=result.symbol.toUpperCase();setWatchlist(current=>current.includes(symbol)?current:[...current,symbol].slice(0,50));setSelected(symbol);setSearching(false);setActiveNav("Workspace");}
   function removeSymbol(symbol:string){setWatchlist(current=>{const next=current.filter(item=>item!==symbol);if(symbol===selected&&next.length)setSelected(next[0]);return next;});}
   const quote=quotes[selected];const quoteAge=quote?Math.max(0,Math.floor(Date.now()/1000)-quote.timestamp):null;
-  const nav=[{group:"WORKSPACE",items:[["Workspace","grid"],["Watchlists","list"],["Charts","chart"]]},{group:"DISCOVERY",items:[["Scanner","scan"],["News & Tape","news"]]}];
+  const nav=[{group:"WORKSPACE",items:[["Workspace","grid"],["Watchlists","list"],["Charts","chart"]]},{group:"DISCOVERY",items:[["Scanner","scan"],["News & Tape","news"]]},{group:"PREFERENCES",items:[["Settings","settings"]]}];
   return <div className="app-shell">
     <header className="topbar">
       <div className="brand"><div className="brand-mark"><span/></div><div><div className="brand-name">STOCK<span>CHECKER</span></div><div className="brand-caption">MARKET RESEARCH WORKSTATION <b>v0.2</b></div></div></div>
       <div className="topbar-center"><span className={connection==="connected"?"data-pulse connected":"data-pulse"}/> MARKET DATA <span className="top-divider"/> SNAPSHOT REFRESH · 30 SEC</div>
-      <div className="topbar-actions"><Badge state={connection}/><button className="icon-button" onClick={()=>setDialog(true)} aria-label="Market-data settings"><Icon name="settings"/></button><div className="avatar">SC</div></div>
+      <div className="topbar-actions"><Badge state={connection}/><button className="icon-button" onClick={()=>setActiveNav("Settings")} aria-label="Market-data settings"><Icon name="settings"/></button><div className="avatar">SC</div></div>
     </header>
     <div className="market-ribbon">
       <div><span className="ribbon-label">ACTIVE SYMBOL</span><b className="ribbon-value">{selected}</b></div>
@@ -183,17 +242,17 @@ function App() {
         <div className="sidebar-bottom"><div className="secure-icon">✓</div><div><b>READ-ONLY WORKSPACE</b><small>No order routing enabled</small></div></div>
       </aside>
       <main className="main-content">
-        <div className="page-heading"><div><div className="eyebrow">MARKETS / {activeNav.toUpperCase()}</div><h1>{activeNav==="Workspace"?"Market workspace":activeNav}</h1><p>Provider-backed market information. No trading or account simulation on this page.</p></div><div className="heading-right"><Badge state={connection}/><button className="small-button" onClick={()=>setDialog(true)}><Icon name="settings"/> DATA SETTINGS</button></div></div>
+        <div className="page-heading"><div><div className="eyebrow">MARKETS / {activeNav.toUpperCase()}</div><h1>{activeNav==="Workspace"?"Market workspace":activeNav}</h1><p>Provider-backed market information. No trading or account simulation on this page.</p></div><div className="heading-right"><Badge state={connection}/><button className="small-button" onClick={()=>setActiveNav("Settings")}><Icon name="settings"/> DATA SETTINGS</button></div></div>
         {connectionError&&<div className="connection-warning"><b>MARKET DATA NOTICE</b><span>{connectionError}</span></div>}
-        {["Workspace","Watchlists","Charts"].includes(activeNav)?<>
-          {searching&&<SearchPanel gateway={gateway} onAdd={addSymbol}/>}
+        {activeNav==="Settings"?<SettingsPage mode={connectionMode} apiKey={apiKey} gateway={gateway} onModeChange={changeConnectionMode} onApiKeySave={setApiKeyLocally} onGatewaySave={setWorkerUrl}/>:["Workspace","Watchlists","Charts"].includes(activeNav)?<>
+          {searching&&<SearchPanel connection={connectionConfig} onAdd={addSymbol}/>}
           <div className="workspace-grid">
             <div className="left-column"><Watchlist symbols={watchlist} quotes={quotes} selected={selected} onSelect={setSelected} onRemove={removeSymbol}/><button className="add-symbol-button" onClick={()=>setSearching(v=>!v)}><Icon name="plus"/> FIND SYMBOL</button></div>
             <div className="center-column"><ChartPanel symbol={selected} quote={quote} candles={candles} candleState={candleState} candleError={candleError} resolution={resolution} onResolution={setResolution} refreshing={refreshing}/><QuoteDetails quote={quote}/></div>
             <div className="right-column">
               <section className="panel data-status-panel"><div className="panel-heading"><div><div className="eyebrow">DATA CONNECTION</div><h2>Feed status</h2></div><Badge state={connection}/></div>
-                <div className="connection-row"><span>Provider</span><b>Finnhub</b></div><div className="connection-row"><span>Gateway</span><b>{gateway?new URL(gateway).host:"Not configured"}</b></div><div className="connection-row"><span>Quote refresh</span><b>30 seconds</b></div><div className="connection-row"><span>Last request</span><b>{lastRefresh?new Date(lastRefresh).toLocaleTimeString():"—"}</b></div>
-                <button className="small-button full" onClick={()=>setDialog(true)}>CONFIGURE CONNECTION</button><p className="micro-note">Snapshots refresh every 30 seconds. This is polling, not a WebSocket stream.</p>
+                <div className="connection-row"><span>Provider</span><b>Finnhub</b></div><div className="connection-row"><span>Connection</span><b>{connectionMode==="local"?(apiKey?"Browser-local key":"Key not saved"):(gateway?new URL(gateway).host:"Worker not configured")}</b></div><div className="connection-row"><span>Quote refresh</span><b>30 seconds</b></div><div className="connection-row"><span>Last request</span><b>{lastRefresh?new Date(lastRefresh).toLocaleTimeString():"—"}</b></div>
+                <button className="small-button full" onClick={()=>setActiveNav("Settings")}>CONFIGURE CONNECTION</button><p className="micro-note">Snapshots refresh every 30 seconds. This is polling, not a WebSocket stream.</p>
               </section>
               <section className="panel market-notes"><div className="eyebrow">DATA INTEGRITY</div><h2>What this feed shows</h2><p>Last price, net change, session high/low, open and previous close from the provider.</p><p>Bid/ask, Level 2 depth, options analytics and consolidated time & sales are not inferred or invented.</p></section>
               <section className="panel research-actions"><div className="eyebrow">SYMBOL DISCOVERY</div><h2>Explore securities</h2><p>Search Finnhub's supported US symbols by ticker or company name.</p><button className="small-button primary full" onClick={()=>setSearching(v=>!v)}><Icon name="search"/> SEARCH SYMBOLS</button></section>
@@ -202,8 +261,8 @@ function App() {
         </>:<section className="panel phase-placeholder"><div className="placeholder-icon"><Icon name="grid"/></div><div className="eyebrow">ROADMAP MODULE</div><h2>{activeNav} is a later phase</h2><p>This module will be connected when its underlying provider data is available. Nothing here is populated with fabricated market information.</p><button className="back-button" onClick={()=>setActiveNav("Workspace")}>Return to workspace <Icon name="arrow"/></button></section>}
       </main>
     </div>
-    <footer className="statusbar"><span><i className={connection==="connected"?"status-green":"status-amber"}/>{connection==="connected"?"PROVIDER CONNECTED":"NO VERIFIED MARKET FEED"}</span><span>DATA: FINNHUB VIA SERVER-SIDE WORKER</span><span>QUOTE AGE <b>{quoteAge===null?"—":`${quoteAge}s`}</b></span><span>STOCK CHECKER BUILD 0.2.0</span></footer>
-    {dialog&&<GatewayDialog value={gateway} onClose={()=>setDialog(false)} onSave={setGatewayUrl}/>}
+    <footer className="statusbar"><span><i className={connection==="connected"?"status-green":"status-amber"}/>{connection==="connected"?"PROVIDER CONNECTED":"NO VERIFIED MARKET FEED"}</span><span>DATA: FINNHUB VIA CONFIGURED SOURCE</span><span>QUOTE AGE <b>{quoteAge===null?"—":`${quoteAge}s`}</b></span><span>STOCK CHECKER BUILD 0.2.0</span></footer>
+
   </div>;
 }
 export default App;

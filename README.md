@@ -6,10 +6,11 @@ A desktop-first, read-only market research terminal built with React, TypeScript
 
 - Professional dark workspace with linked symbol panels.
 - No mock account, demo balance, synthetic quote engine, fake depth or order ticket on the main workspace.
-- Finnhub symbol search, quote snapshots and historical OHLCV through a server-side Cloudflare Worker.
+- Finnhub symbol search, quote snapshots and historical OHLCV through either a browser-local API key or an optional server-side Cloudflare Worker.
 - Candlestick chart with volume bars, SMA 20 and EMA 20 overlays, plus RSI 14 readout.
 - Browser-persisted watchlist.
 - Data connection status, provider timestamps and honest no-data states.
+- Settings tab with browser-local token storage and optional secure Worker mode.
 - GitHub Actions type-check, Worker security tests, production build and GitHub Pages deployment.
 
 ## Run frontend
@@ -19,13 +20,13 @@ A desktop-first, read-only market research terminal built with React, TypeScript
 
 ## Configure market data
 
-The browser app requires a deployed Worker URL. Follow worker/README.md, set FINNHUB_TOKEN as a Cloudflare Worker secret, deploy, then open Data Settings in Stock Checker and save the Worker URL.
+Open Stock Checker → Settings → Local API key to paste a Finnhub token. The app stores it in this browser's localStorage and uses it only for requests made by this browser. The key is not added to frontend source, committed to Git, or placed in a VITE_ variable.
 
-The Finnhub token must never be added to frontend source, committed to Git, or placed in a VITE_ variable.
+**Local-key security note:** in browser-local mode, Finnhub accepts the token as a query parameter. That means it can be visible in browser network tools and to scripts/extensions that can inspect this page or browser profile. Use only on a trusted personal device. For a shared device or a more strongly separated setup, select Secure Worker instead, follow worker/README.md, and store FINNHUB_TOKEN as a Cloudflare Worker secret.
 
 ## Data integrity
 
-- Every quote displayed comes from the configured Finnhub gateway.
+- Every quote displayed comes from Finnhub through the selected browser-local or Worker connection.
 - No prices or candles are generated when provider data is unavailable.
 - Quote snapshots refresh every 30 seconds and show the provider timestamp. This is polling, not streaming.
 - Finnhub marks /stock/candle as Premium in its current API documentation; candle access depends on account entitlements.
