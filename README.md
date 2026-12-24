@@ -2,7 +2,7 @@
 
 A desktop-first, read-only market research workstation built with React, TypeScript and Vite.
 
-## Current release: Phase 4
+## Current release: Complete read-only research workspace (Phase 5)
 
 - Refined dark workstation UI with responsive navigation, quote ribbon, watchlist, chart workspace and connection panels.
 - Finnhub symbol search and quote snapshots.
@@ -10,7 +10,10 @@ A desktop-first, read-only market research workstation built with React, TypeScr
 - Alpaca historical stock bars use the IEX feed and support 1-minute, 5-minute, 15-minute, hourly, daily and weekly intervals.
 - Optional browser-local Alpaca API key ID and secret fields in Settings. Credentials are stored in this browser's localStorage and are never committed to the repository.
 - Candlestick chart with volume, SMA 20, EMA 20 and RSI 14.
-- Browser-persisted watchlist and provider connection preferences.
+- Multiple named browser-local watchlists with create, rename, delete and symbol management.
+- A watchlist-scoped quote scanner with filters for direction, percent move and sorting.
+- A dedicated chart desk with active-list symbol switching.
+- Market headlines and selected-company news from Finnhub, through either local-key or Worker mode.
 - No mock account, demo balance, synthetic quote engine, fake depth or order ticket.
 - GitHub Actions type-check, Worker security tests, production build and GitHub Pages deployment.
 
@@ -48,6 +51,9 @@ Alpaca's Basic market-data plan is IEX-only for US equities, rather than the con
 
 GitHub Actions verifies TypeScript, runs Worker security tests, builds the production frontend and deploys `dist` to GitHub Pages on pushes to `main`.
 
-## Optional future module
+## Scope and limitations
 
-An opt-in paper-trading simulator may be added as a separate page later. It will not be mixed into the read-only market workspace.
+- The scanner filters only symbols in the active saved watchlist. It is not an exchange-wide screener and does not emit buy/sell signals.
+- News links open original publisher pages. The news reader is not consolidated time-and-sales.
+- The app remains read-only. It does not connect to trading, account, order or position endpoints, and contains no simulated portfolio.
+- Quotes are periodic REST snapshots; no live WebSocket tape or Level 2 order book is claimed.

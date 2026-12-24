@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { loadNamedWatchlists, loadActiveWatchlistId, saveNamedWatchlists, saveActiveWatchlistId, loadWatchlist, saveWatchlist, type SavedWatchlist } from "./data/watchlist";
+import { loadNamedWatchlists, loadActiveWatchlistId, saveNamedWatchlists, saveActiveWatchlistId, saveWatchlist, type SavedWatchlist } from "./data/watchlist";
 import { exponentialMovingAverage, relativeStrengthIndex, simpleMovingAverage } from "./lib/indicators";
 import { getAlpacaCandles, getCandles, getCompanyNews, getHealth, getMarketNews, getQuotes, getSavedAlpacaCredentials, getSavedApiKey, getSavedChartProvider, getSavedConnectionMode, getSavedGateway, normalizeGateway, saveAlpacaCredentials, saveApiKey, saveChartProvider, saveConnectionMode, saveGateway, searchSymbols, type ChartProvider } from "./services/marketApi";
 import type { Candle, MarketNewsItem, QuoteSnapshot, SymbolSearchResult } from "./types";
@@ -167,7 +167,7 @@ function ScannerPage({symbols,quotes,selected,onSelect}:{symbols:string[];quotes
 }
 function NewsPage({connection,configured,selected,onOpenSettings}:{connection:{mode:"local"|"worker";apiKey:string;gateway:string};configured:boolean;selected:string;onOpenSettings:()=>void}) {
   const [scope,setScope]=useState("market");const [items,setItems]=useState<MarketNewsItem[]>([]);
-  const [loading,setLoading]=useState(false);const [error,setError}=useState("");const [reload,setReload]=useState(0);
+  const [loading,setLoading]=useState(false);const [error,setError]=useState("");const [reload,setReload]=useState(0);
   useEffect(()=>{
     if(!configured){setItems([]);setLoading(false);setError("");return;}
     const controller=new AbortController();setLoading(true);setError("");
