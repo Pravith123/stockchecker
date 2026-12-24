@@ -244,6 +244,65 @@ function NewsPage({connection,configured,selected,onOpenSettings}:{connection:{m
 }
 
 
+function OptionsMatrixExplorer() {
+  const columns=["EARLIER","MIDPOINT","CLOSER","REFERENCE DATE"];
+  const rows=[
+    {label:"WELL ABOVE",copy:"The underlying price would be well above a chosen reference level. This describes price location only, not whether any contract gains or loses value."},
+    {label:"ABOVE",copy:"The underlying price would be above the reference level. The distance from that reference is qualitative here, not a quoted price or a forecast."},
+    {label:"AT REFERENCE",copy:"The underlying price would be around the reference level. The reference is a teaching aid, not a selected strike or a live market quote."},
+    {label:"BELOW",copy:"The underlying price would be below the reference level. That does not determine the result of an options position by itself."},
+    {label:"WELL BELOW",copy:"The underlying price would be well below the reference level. This is a relative price description, not a probability or prediction."}
+  ];
+  const columnCopy=[
+    "Earlier in the conceptual timeline, with more time remaining before the reference date.",
+    "A middle point in the conceptual timeline. It is not a specific calendar date.",
+    "Closer to the reference date, with less time remaining.",
+    "The reference date in this educational diagram. Actual contract expiration and broker cut-off rules can differ."
+  ];
+  const [selected,setSelected]=useState({row:2,column:1});
+  const activeRow=rows[selected.row];
+  const activeColumn=columns[selected.column];
+  return <section className="panel options-section options-matrix-explorer">
+    <div className="panel-heading">
+      <div><div className="eyebrow">INTERACTIVE VISUAL REFERENCE</div><h2>Price &amp; time matrix</h2></div>
+      <span className="link-badge">LEARNING EXPLORER</span>
+    </div>
+    <p className="options-intro">Explore the two axes found in a typical options-analysis matrix. Hover, focus, or select a cell to inspect its price context and time context.</p>
+    <div className="concept-matrix-wrap">
+      <div className="concept-matrix-time-label">TIME CONTEXT · EARLIER → REFERENCE DATE</div>
+      <div className="concept-matrix">
+        <div className="concept-matrix-corner">PRICE CONTEXT</div>
+        {columns.map((column,index)=><div className="concept-matrix-col-label" key={column}><span>{column}</span><small>{index===0?"MORE TIME":index===3?"REFERENCE":index===2?"LESS TIME":"IN BETWEEN"}</small></div>)}
+        {rows.map((row,rowIndex)=><div className="concept-matrix-row" key={row.label}>
+          <div className="concept-matrix-row-label">{row.label}</div>
+          {columns.map((column,columnIndex)=>{
+            const isSelected=selected.row===rowIndex&&selected.column===columnIndex;
+            const shade=(rowIndex+columnIndex)%4;
+            return <button type="button" key={column}
+              className={`concept-matrix-cell shade-${shade}${isSelected?" selected":""}`}
+              aria-pressed={isSelected}
+              aria-label={`${row.label} price context, ${column.toLowerCase()} time context`}
+              onMouseEnter={()=>setSelected({row:rowIndex,column:columnIndex})}
+              onFocus={()=>setSelected({row:rowIndex,column:columnIndex})}
+              onClick={()=>setSelected({row:rowIndex,column:columnIndex})}
+            ><span>INSPECT</span><small>{isSelected?"SELECTED":"VIEW"}</small></button>;
+          })}
+        </div>)}
+      </div>
+      <div className="concept-matrix-detail" aria-live="polite">
+        <div className="concept-detail-heading"><span>SELECTED CELL</span><b>{activeRow.label} · {activeColumn}</b></div>
+        <div className="concept-detail-grid">
+          <div><span>PRICE AXIS</span><p>{activeRow.copy}</p></div>
+          <div><span>TIME AXIS</span><p>{columnCopy[selected.column]}</p></div>
+        </div>
+        <p className="concept-detail-note">This cell combines two descriptive axes. It does not show profit, loss, probability, a forecast, or the value of an options position.</p>
+      </div>
+    </div>
+    <div className="concept-matrix-legend"><span><i className="concept-swatch shade-a"/>REFERENCE ZONE A</span><span><i className="concept-swatch shade-b"/>REFERENCE ZONE B</span><span><i className="concept-swatch shade-c"/>REFERENCE ZONE C</span><span><i className="concept-swatch shade-d"/>REFERENCE ZONE D</span></div>
+    <p className="pnl-static-note">Cell colors are decorative zones only. No numbers or colors represent financial outcomes.</p>
+  </section>;
+}
+
 function OptionsBasicsPage() {
   const topics=[
     {title:"Call",tag:"CONTRACT TYPE",body:"A call contract gives its holder the right, but not the obligation, to buy the underlying asset at the contract's stated strike price, subject to its terms."},
@@ -291,29 +350,7 @@ function OptionsBasicsPage() {
         <p>Displayed quotes can be delayed, incomplete, or stale.</p>
       </article>
     </section>
-    <section className="panel options-section">
-      <div className="panel-heading"><div><div className="eyebrow">VISUAL REFERENCE</div><h2>Illustrative P/L matrix</h2></div><span className="link-badge">STATIC EXAMPLE</span></div>
-      <p className="options-intro">This fixed diagram shows the kind of red/neutral/green layout used in a profit-and-loss matrix. It is not connected to a contract, position, live option prices, or market inputs. No profit or loss is calculated.</p>
-      <div className="pnl-matrix-wrap">
-        <div className="pnl-axis-label">TIME REMAINING</div>
-        <div className="pnl-matrix">
-          <div className="pnl-corner">PRICE SCENARIO</div>
-          {["MORE TIME","MIDPOINT","LESS TIME","EXPIRY"].map(label=><div className="pnl-col-label" key={label}>{label}</div>)}
-          {[
-            {price:"HIGHER",cells:["gain","gain","gain","gain"]},
-            {price:"ABOVE REF.",cells:["gain","gain","gain","gain"]},
-            {price:"NEAR REF.",cells:["loss","neutral","neutral","neutral"]},
-            {price:"BELOW REF.",cells:["loss","loss","loss","loss"]},
-            {price:"LOWER",cells:["loss","loss","loss","loss"]}
-          ].map(row=><div className="pnl-row" key={row.price}>
-            <div className="pnl-row-label">{row.price}</div>
-            {row.cells.map((kind,index)=><div className={`pnl-cell ${kind}`} key={row.price+"-"+index}><span>{kind==="gain"?"GAIN":kind==="loss"?"LOSS":"NEAR"}</span></div>)}
-          </div>)}
-        </div>
-        <div className="pnl-legend"><span><i className="pnl-swatch loss"/>ILLUSTRATIVE LOSS REGION</span><span><i className="pnl-swatch neutral"/>ILLUSTRATIVE NEUTRAL REGION</span><span><i className="pnl-swatch gain"/>ILLUSTRATIVE GAIN REGION</span></div>
-      </div>
-      <p className="pnl-static-note">Static visual only. The colors are generic labels, not output from an options strategy model.</p>
-    </section>
+    <OptionsMatrixExplorer/>
     <section className="panel options-risk-panel">
       <div className="options-risk-icon">!</div>
       <div><div className="eyebrow">IMPORTANT RISK NOTES</div><h2>Expiration, exercise and assignment are not small print</h2>
@@ -324,6 +361,60 @@ function OptionsBasicsPage() {
     <section className="options-source-note">
       <b>Scope of this page</b>
       <p>Educational definitions only. No strategy templates, payoff calculators, probability rankings, option-chain lookup, live options flow, alerts, or saved positions are provided.</p>
+    </section>
+  </div>;
+}
+
+function TermsConditionsPage() {
+  return <div className="terms-page">
+    <section className="panel terms-hero">
+      <div className="eyebrow">STOCK CHECKER · SITE TERMS</div>
+      <h2>Terms &amp; Conditions</h2>
+      <p>Last updated: December 24, 2026</p>
+      <p>These draft terms describe the intended use and limits of Stock Checker. They should be reviewed by the adult responsible for the site and, where appropriate, a qualified attorney before the site is offered as a public service.</p>
+    </section>
+    <div className="terms-grid">
+      <section className="panel terms-section"><span>01 · ACCEPTABLE USE</span><h3>Use the site responsibly</h3>
+        <p>Use Stock Checker only for lawful, personal research and educational purposes. Do not misuse the service, attempt to disrupt it, or misrepresent its data or features.</p>
+      </section>
+      <section className="panel terms-section"><span>02 · INFORMATION ONLY</span><h3>No financial advice or recommendations</h3>
+        <p>Stock Checker displays general market information and educational material. It does not provide personalized investment, trading, tax, or legal advice, and it does not recommend buying, selling, or holding any security or contract.</p>
+        <p>Nothing on the site is an offer, solicitation, or promise of any financial result. Do not treat a chart, scanner result, news item, educational diagram, or market quote as a recommendation.</p>
+      </section>
+      <section className="panel terms-section"><span>03 · DATA &amp; AVAILABILITY</span><h3>Third-party data can be incomplete</h3>
+        <p>Market information may be supplied by third-party providers, including Finnhub and Alpaca. Data may be delayed, incomplete, stale, unavailable, or inaccurate. Different feeds may show different prices, sizes, timestamps, and coverage.</p>
+        <p>Stock Checker does not guarantee that any quote, candle, timestamp, headline, or other displayed information is accurate, complete, current, uninterrupted, or suitable for a particular purpose.</p>
+      </section>
+      <section className="panel terms-section"><span>04 · READ-ONLY SCOPE</span><h3>No order placement</h3>
+        <p>Stock Checker is designed as a read-only research interface. It does not submit orders, execute trades, connect to brokerage account or position endpoints, or guarantee that an action can be completed through any third-party service.</p>
+        <p>Educational diagrams are illustrative. They are not forecasts, live contract valuations, or calculations of a particular user's position.</p>
+      </section>
+      <section className="panel terms-section"><span>05 · USER RESPONSIBILITY</span><h3>Independently verify information</h3>
+        <p>You are responsible for evaluating information from this site and for decisions you make independently. Before acting on financial information, verify it directly with authoritative sources and consider your own circumstances and the risks involved.</p>
+        <p>Past market performance and displayed scenarios do not guarantee future results.</p>
+      </section>
+      <section className="panel terms-section"><span>06 · BROWSER STORAGE</span><h3>Protect API credentials</h3>
+        <p>Some settings, watchlists, and API credentials are stored in the browser's local storage. Browser storage is not secure secret storage. Scripts running on this site and people with access to the browser profile may be able to read those values.</p>
+        <p>Do not enter credentials you are not authorized to use, and do not use browser-local credential storage on a shared or untrusted device. Never publish API keys in source code or public repositories.</p>
+      </section>
+      <section className="panel terms-section"><span>07 · EXTERNAL SERVICES</span><h3>Third-party websites and providers</h3>
+        <p>Links and data connections to third-party services are provided for convenience. Those services operate under their own terms, privacy practices, fees, access limits, and availability. Stock Checker does not control or guarantee third-party services.</p>
+      </section>
+      <section className="panel terms-section"><span>08 · DISCLAIMERS</span><h3>Provided as available</h3>
+        <p>To the maximum extent permitted by applicable law, the site and its content are provided on an “as is” and “as available” basis, without warranties of any kind, whether express or implied.</p>
+        <p>No disclaimer or acknowledgement on this page is intended to exclude liability or rights that cannot legally be excluded or waived.</p>
+      </section>
+      <section className="panel terms-section"><span>09 · LIABILITY</span><h3>Limits are subject to applicable law</h3>
+        <p>To the extent permitted by applicable law, the site operator is not responsible for indirect, incidental, special, consequential, or punitive losses arising from use of, or inability to use, the site or reliance on displayed information.</p>
+        <p>This wording is not a guarantee of legal protection and does not automatically transfer or eliminate liability. Any limitation applies only where legally enforceable.</p>
+      </section>
+      <section className="panel terms-section"><span>10 · CHANGES</span><h3>Terms may be updated</h3>
+        <p>These terms may be revised as the site changes. The “Last updated” date above indicates the current draft revision. Continuing to use the site after an update does not make any term enforceable where applicable law says otherwise.</p>
+      </section>
+    </div>
+    <section className="terms-review-note">
+      <b>BEFORE PUBLIC USE</b>
+      <p>This is general draft language for a small read-only project, not lawyer-approved legal language. Review it alongside an appropriate privacy notice, data-provider terms, and the laws that apply to the site operator and users.</p>
     </section>
   </div>;
 }
@@ -528,7 +619,7 @@ function App() {
   function addSymbol(result:SymbolSearchResult){const symbol=result.symbol.toUpperCase();updateActiveSymbols(current=>current.includes(symbol)?current:[...current,symbol].slice(0,50));setSelected(symbol);setSearching(false);setActiveNav("Workspace");}
   function removeSymbol(symbol:string){updateActiveSymbols(current=>{const next=current.filter(item=>item!==symbol);if(symbol===selected)setSelected(next[0]??"");return next;});}
   const quote=quotes[selected];const quoteAge=quote?Math.max(0,Math.floor(Date.now()/1000)-quote.timestamp):null;
-  const nav=[{group:"WORKSPACE",items:[["Workspace","grid"],["Watchlists","list"],["Charts","chart"]]},{group:"DISCOVERY",items:[["Scanner","scan"],["News & Tape","news"],["Options Basics","book"] ]},{group:"PREFERENCES",items:[["Settings","settings"]]}];
+  const nav=[{group:"WORKSPACE",items:[["Workspace","grid"],["Watchlists","list"],["Charts","chart"]]},{group:"DISCOVERY",items:[["Scanner","scan"],["News & Tape","news"],["Options Basics","book"]]},{group:"PREFERENCES",items:[["Settings","settings"],["Terms & Conditions","book"]]}];
   return <div className="app-shell">
      {showRiskNotice&&<div className="risk-notice-backdrop">
        <section className="risk-notice-dialog" role="dialog" aria-modal="true" aria-labelledby="risk-notice-title" aria-describedby="risk-notice-description">
@@ -591,10 +682,11 @@ function App() {
         activeNav==="Scanner"?<ScannerPage symbols={watchlist} quotes={quotes} selected={selected} onSelect={symbol=>{setSelected(symbol);setActiveNav("Charts");}}/>:
         activeNav==="News & Tape"?<NewsPage connection={connectionConfig} configured={configured} selected={selected} onOpenSettings={()=>setActiveNav("Settings")}/>:
         activeNav==="Options Basics"?<OptionsBasicsPage/>:
+        activeNav==="Terms & Conditions"?<TermsConditionsPage/>:
         <section className="panel phase-placeholder"><div className="placeholder-icon"><Icon name="grid"/></div><div className="eyebrow">READ-ONLY MODULE</div><h2>{activeNav}</h2><p>This workspace only shows provider-backed information. No account simulation, order routing, or fabricated market data is included.</p><button className="back-button" onClick={()=>setActiveNav("Workspace")}>Return to workspace <Icon name="arrow"/></button></section>}
       </main>
     </div>
-    <footer className="statusbar"><span><i className={connection==="connected"?"status-green":"status-amber"}/>{connection==="connected"?"PROVIDER CONNECTED":"NO VERIFIED MARKET FEED"}</span><span>DATA: FINNHUB VIA CONFIGURED SOURCE</span><span>QUOTE AGE <b>{quoteAge===null?"—":`${quoteAge}s`}</b></span><span>STOCK CHECKER BUILD 0.5.0</span></footer>
+    <footer className="statusbar"><span><i className={connection==="connected"?"status-green":"status-amber"}/>{connection==="connected"?"PROVIDER CONNECTED":"NO VERIFIED MARKET FEED"}</span><span>DATA: FINNHUB VIA CONFIGURED SOURCE</span><span>QUOTE AGE <b>{quoteAge===null?"—":`${quoteAge}s`}</b></span><button type="button" className="status-terms-link" onClick={()=>setActiveNav("Terms & Conditions")}>TERMS &amp; CONDITIONS</button><span>STOCK CHECKER BUILD 0.5.0</span></footer>
 
   </div>;
 }
