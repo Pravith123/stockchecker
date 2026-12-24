@@ -18,6 +18,7 @@ function Icon({ name }: { name: string }) {
     chart:"M3 3v18h18 M7 14l4-4 4 3 6-8",list:"M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01",
     scan:"M4 7V4h3 M17 4h3v3 M20 17v3h-3 M7 20H4v-3 M4 12h16",news:"M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5",
     search:"M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15z M16 16l5 5",
+    book:"M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z M4 5.5v12 M8 7h8 M8 11h8",
     settings:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M19 12a7 7 0 0 0-.2-1.6l1.3-1-1.5-2.6-1.6.6a7 7 0 0 0-2.7-1.6L14 4h-3l-.3 1.8A7 7 0 0 0 8 7.4l-1.6-.6L5 9.4l1.3 1A7 7 0 0 0 6 12c0 .6.1 1.1.2 1.6l-1.3 1 1.5 2.6 1.6-.6a7 7 0 0 0 2.7 1.6L11 20h3l.3-1.8a7 7 0 0 0 2.7-1.6l1.6.6 1.5-2.6-1.3-1c.1-.5.2-1 .2-1.6z",
     plus:"M12 5v14 M5 12h14",x:"M18 6 6 18 M6 6l12 12",arrow:"M5 12h14 M13 6l6 6-6 6"
   };
@@ -191,6 +192,68 @@ function NewsPage({connection,configured,selected,onOpenSettings}:{connection:{m
   </div>;
 }
 
+
+function OptionsBasicsPage() {
+  const topics=[
+    {title:"Call",tag:"CONTRACT TYPE",body:"A call contract gives its holder the right, but not the obligation, to buy the underlying asset at the contract's stated strike price, subject to its terms."},
+    {title:"Put",tag:"CONTRACT TYPE",body:"A put contract gives its holder the right, but not the obligation, to sell the underlying asset at the contract's stated strike price, subject to its terms."},
+    {title:"Strike price",tag:"CONTRACT TERM",body:"The contract price used to define the exercise right. It does not predict where the underlying asset will trade."},
+    {title:"Expiration",tag:"CONTRACT TERM",body:"The date on which the contract expires. After expiration, the contract no longer provides its prior rights. Exercise and broker cut-off rules can matter before that date."},
+    {title:"Premium",tag:"CONTRACT VALUE",body:"The quoted price of an option contract. It is affected by the underlying price, time remaining, expected volatility, rates, dividends and market liquidity."},
+    {title:"Moneyness",tag:"PRICE RELATIONSHIP",body:"A description of the relationship between the underlying price and a contract's strike. Common labels are in-the-money, at-the-money and out-of-the-money."},
+    {title:"Intrinsic value",tag:"VALUE COMPONENT",body:"The amount by which an option is in-the-money, if any, under its contract terms. It is not the same as the option's full market premium."},
+    {title:"Time value",tag:"VALUE COMPONENT",body:"The part of an option's premium above its intrinsic value. It generally changes as time passes and as market expectations change."}
+  ];
+  const greeks=[
+    {name:"Delta",symbol:"Δ",desc:"An estimate of how much an option's value may change for a one-unit move in the underlying price, all else equal."},
+    {name:"Gamma",symbol:"Γ",desc:"An estimate of how quickly delta may change as the underlying price moves."},
+    {name:"Theta",symbol:"Θ",desc:"An estimate of sensitivity to the passage of time. It is a model estimate, not a fixed daily charge."},
+    {name:"Vega",symbol:"ν",desc:"An estimate of sensitivity to a change in implied volatility."},
+    {name:"Rho",symbol:"ρ",desc:"An estimate of sensitivity to changes in interest rates."}
+  ];
+  const [expanded,setExpanded]=useState("Delta");
+  return <div className="options-reference-page">
+    <section className="panel options-hero">
+      <div className="eyebrow">REFERENCE LIBRARY / DERIVATIVES</div>
+      <h2>Options concepts</h2>
+      <p>A plain-language guide to the terms that appear in options research. This page explains concepts only. It does not display contracts, calculate positions, rank strategies, or make trading suggestions.</p>
+      <div className="options-hero-tags"><span>EDUCATIONAL</span><span>NO LIVE CONTRACT DATA</span><span>NO ORDER TOOLS</span></div>
+    </section>
+    <section className="panel options-section">
+      <div className="panel-heading"><div><div className="eyebrow">THE BASICS</div><h2>What the contract terms mean</h2></div><span className="link-badge">REFERENCE</span></div>
+      <div className="options-topic-grid">{topics.map(topic=><article className="options-topic" key={topic.title}><span>{topic.tag}</span><h3>{topic.title}</h3><p>{topic.body}</p></article>)}</div>
+    </section>
+    <section className="panel options-section">
+      <div className="panel-heading"><div><div className="eyebrow">SENSITIVITY MEASURES</div><h2>The five commonly discussed Greeks</h2></div><span className="link-badge">MODEL ESTIMATES</span></div>
+      <p className="options-intro">Greeks describe how theoretical option values may respond to changes in pricing inputs. They are not guarantees, forecasts, or exact measurements of future results.</p>
+      <div className="greek-list">{greeks.map(greek=><button key={greek.name} className={expanded===greek.name?"greek-row expanded":"greek-row"} onClick={()=>setExpanded(current=>current===greek.name?"":greek.name)} aria-expanded={expanded===greek.name}><span className="greek-symbol">{greek.symbol}</span><span className="greek-name">{greek.name}</span><span className="greek-copy">{expanded===greek.name?greek.desc:"Select to read the definition."}</span><span className="greek-chevron">{expanded===greek.name?"−":"+"}</span></button>)}</div>
+    </section>
+    <section className="options-two-column">
+      <article className="panel options-section"><div className="eyebrow">VOLATILITY</div><h2>Implied vs. historical</h2>
+        <p><b>Implied volatility (IV)</b> is derived from option prices and reflects the volatility level embedded in those prices under a pricing model.</p>
+        <p><b>Historical volatility</b> describes how much an asset's price actually fluctuated over a past period.</p>
+        <p>They measure different things. Neither tells you with certainty what will happen next.</p>
+      </article>
+      <article className="panel options-section"><div className="eyebrow">MARKET QUALITY</div><h2>Liquidity and quotes</h2>
+        <p><b>Bid</b> is a displayed buying price; <b>ask</b> is a displayed selling price. The difference is called the spread.</p>
+        <p>Open interest and volume describe different aspects of contract activity. Neither guarantees that a contract can be traded at a displayed price.</p>
+        <p>Displayed quotes can be delayed, incomplete, or stale.</p>
+      </article>
+    </section>
+    <section className="panel options-risk-panel">
+      <div className="options-risk-icon">!</div>
+      <div><div className="eyebrow">IMPORTANT RISK NOTES</div><h2>Expiration, exercise and assignment are not small print</h2>
+        <p>Options are complex contracts. A holder's rights and a writer's obligations differ. Exercise can result in an underlying position; assignment can require a writer to fulfill the contract. Early exercise, automatic exercise policies, corporate actions, expiration cut-offs and broker procedures can change outcomes.</p>
+        <p>Buying an option can result in losing the full premium paid. Writing some options can create losses substantially larger than the initial amount received, and certain short-option exposures can be theoretically unlimited. These concepts are not a complete risk assessment.</p>
+      </div>
+    </section>
+    <section className="options-source-note">
+      <b>Scope of this page</b>
+      <p>Educational definitions only. No strategy templates, payoff calculators, probability rankings, option-chain lookup, live options flow, alerts, or saved positions are provided.</p>
+    </section>
+  </div>;
+}
+
 function SettingsPage({ mode, apiKey, gateway, chartProvider, alpacaKeyId, alpacaSecret, onModeChange, onApiKeySave, onGatewaySave, onChartProviderChange, onAlpacaSave }: {
   mode:"local"|"worker"; apiKey:string; gateway:string; chartProvider:ChartProvider; alpacaKeyId:string; alpacaSecret:string;
   onModeChange:(mode:"local"|"worker")=>void;
@@ -357,7 +420,7 @@ function App() {
   function addSymbol(result:SymbolSearchResult){const symbol=result.symbol.toUpperCase();updateActiveSymbols(current=>current.includes(symbol)?current:[...current,symbol].slice(0,50));setSelected(symbol);setSearching(false);setActiveNav("Workspace");}
   function removeSymbol(symbol:string){updateActiveSymbols(current=>{const next=current.filter(item=>item!==symbol);if(symbol===selected)setSelected(next[0]??"");return next;});}
   const quote=quotes[selected];const quoteAge=quote?Math.max(0,Math.floor(Date.now()/1000)-quote.timestamp):null;
-  const nav=[{group:"WORKSPACE",items:[["Workspace","grid"],["Watchlists","list"],["Charts","chart"]]},{group:"DISCOVERY",items:[["Scanner","scan"],["News & Tape","news"]]},{group:"PREFERENCES",items:[["Settings","settings"]]}];
+  const nav=[{group:"WORKSPACE",items:[["Workspace","grid"],["Watchlists","list"],["Charts","chart"]]},{group:"DISCOVERY",items:[["Scanner","scan"],["News & Tape","news"],["Options Basics","book"] ]},{group:"PREFERENCES",items:[["Settings","settings"]]}];
   return <div className="app-shell">
     <header className="topbar">
       <div className="brand"><div className="brand-mark"><span/></div><div><div className="brand-name">STOCK<span>CHECKER</span></div><div className="brand-caption">MARKET RESEARCH WORKSTATION <b>v0.5</b></div></div></div>
@@ -406,6 +469,7 @@ function App() {
         </>:
         activeNav==="Scanner"?<ScannerPage symbols={watchlist} quotes={quotes} selected={selected} onSelect={symbol=>{setSelected(symbol);setActiveNav("Charts");}}/>:
         activeNav==="News & Tape"?<NewsPage connection={connectionConfig} configured={configured} selected={selected} onOpenSettings={()=>setActiveNav("Settings")}/>:
+        activeNav==="Options Basics"?<OptionsBasicsPage/>:
         <section className="panel phase-placeholder"><div className="placeholder-icon"><Icon name="grid"/></div><div className="eyebrow">READ-ONLY MODULE</div><h2>{activeNav}</h2><p>This workspace only shows provider-backed information. No account simulation, order routing, or fabricated market data is included.</p><button className="back-button" onClick={()=>setActiveNav("Workspace")}>Return to workspace <Icon name="arrow"/></button></section>}
       </main>
     </div>
