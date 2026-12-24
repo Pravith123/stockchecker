@@ -66,9 +66,9 @@ function CandleChart({candles,showSma,showEma}:{candles:Candle[];showSma:boolean
   if(!candles.length)return <div className="chart-empty"><div className="chart-empty-mark"><Icon name="chart"/></div><b>Historical candles unavailable</b><span>Connect the Finnhub Worker and confirm that the account includes stock candle history.</span></div>;
   const max=Math.max(...candles.map(c=>c.high));const min=Math.min(...candles.map(c=>c.low));const pad=Math.max((max-min)*.06,max*.001);
   const high=max+pad,low=Math.max(0,min-pad),range=high-low||1,maxVol=Math.max(1,...candles.map(c=>c.volume));
-  const x=i=>left+(i+.5)*(plotWidth/candles.length);const y=p=>top+((high-p)/range)*(bottom-top);
+  const x=(i:number)=>left+(i+.5)*(plotWidth/candles.length);const y=(p:number)=>top+((high-p)/range)*(bottom-top);
   const closes=candles.map(c=>c.close),sma=simpleMovingAverage(closes,20),ema=exponentialMovingAverage(closes,20);
-  const path=values=>values.map((v,i)=>v===null?"":`${i===0||values[i-1]===null?"M":"L"} ${x(i).toFixed(2)} ${y(v).toFixed(2)}`).filter(Boolean).join(" ");
+  const path=(values:(number|null)[])=>values.map((v,i)=>v===null?"":`${i===0||values[i-1]===null?"M":"L"} ${x(i).toFixed(2)} ${y(v).toFixed(2)}`).filter(Boolean).join(" ");
   return <svg className="candle-chart" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label="Finnhub historical candlestick chart">
     {[0,1,2,3,4].map(i=>{const yy=top+i/4*(bottom-top);return <g key={i}><line x1={left} x2={width-right} y1={yy} y2={yy} className="chart-grid"/><text x={width-right} y={yy-4} textAnchor="end" className="chart-label">{(high-i/4*range).toFixed(2)}</text></g>})}
     {candles.map((c,i)=>{const xx=x(i),cell=plotWidth/candles.length,w=Math.max(2,Math.min(11,cell*.62)),up=c.close>=c.open,yy=y(Math.max(c.open,c.close)),hh=Math.max(1.4,y(Math.min(c.open,c.close))-yy),vh=c.volume/maxVol*(volBottom-bottom-8);return <g key={c.time}><line x1={xx} x2={xx} y1={y(c.high)} y2={y(c.low)} stroke={up?"#26c99a":"#f06470"} strokeWidth="1.2"/><rect x={xx-w/2} y={yy} width={w} height={hh} fill={up?"#26c99a":"#f06470"} rx=".6"/><rect x={xx-w/2} y={volBottom-vh} width={w} height={vh} fill={up?"#26c99a":"#f06470"} opacity=".35"/></g>})}
