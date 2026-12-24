@@ -66,6 +66,42 @@ async function handle(request, env) {
     return json({ results, errors }, 200, cors);
   }
 
+
+  if (url.pathname === "/api/news") {
+    const category = (url.searchParams.get("category") || "general").trim().toLowerCase();
+    const allowedCategories = new Set(["general", "forex", "crypto", "merger"]);
+    if (!allowedCategories.has(category)) return json({ error: "Unsupported news category." }, 400, cors);
+    const response = await providerFetch(`/news?category=${encodeURIComponent(category)}`, env);
+    if (!response.ok) return json({ error: response.error }, response.status, cors);
+    const items = Array.isArray(response.data) ? response.data.slice(0,50).map((item) => ({
+      category: String(item.category || "general"), datetime: Number(item.datetime || 0),
+      headline: String(item.headline || ""), id: Number(item.id || 0),
+      related: String(item.related || ""), source: String(item.source || "Unknown source"),
+      summary: String(item.summary || ""), url: String(item.url || ""),
+    })).filter((item) => item.headline && Number.isFinite(item.datetime) && item.datetime > 0 && item.url.startsWith("https://")) : [];
+    return json({ items }, 200, cors);
+  }
+
+  if (url.pathname === "/api/company-news") {
+    const symbol = cleanSymbol(url.searchParams.get("symbol"));
+    const from = url.searchParams.get("from") || "";
+    const to = url.searchParams.get("to") || "";
+    const validDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00Z"));
+    const fromMs = Date.parse(from + "T00:00:00Z");
+    const toMs = Date.parse(to + "T00:00:00Z");
+    if (!symbol || !validDate(from) || !validDate(to) || from > to || toMs < fromMs || toMs-fromMs > 31*86400*1000)
+      return json({ error: "Provide a valid symbol and a date range no longer than 31 days." }, 400, cors);
+    const response = await providerFetch(`/company-news?symbol=${encodeURIComponent(symbol)}&from=${from}&to=${to}`, env);
+    if (!response.ok) return json({ error: response.error }, response.status, cors);
+    const items = Array.isArray(response.data) ? response.data.slice(0,50).map((item) => ({
+      category: String(item.category || "company"), datetime: Number(item.datetime || 0),
+      headline: String(item.headline || ""), id: Number(item.id || 0),
+      related: String(item.related || ""), source: String(item.source || "Unknown source"),
+      summary: String(item.summary || ""), url: String(item.url || ""),
+    })).filter((item) => item.headline && Number.isFinite(item.datetime) && item.datetime > 0 && item.url.startsWith("https://")) : [];
+    return json({ items }, 200, cors);
+  }
+
   if (url.pathname === "/api/candles") {
     const symbol = cleanSymbol(url.searchParams.get("symbol"));
     const resolution = url.searchParams.get("resolution") || "";

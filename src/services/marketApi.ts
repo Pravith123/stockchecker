@@ -1,4 +1,4 @@
-import type { ApiHealth, Candle, QuoteSnapshot, SymbolSearchResult } from "../types";
+import type { ApiHealth, Candle, MarketNewsItem, QuoteSnapshot, SymbolSearchResult } from "../types";
 
 export type ConnectionMode = "local" | "worker";
 export interface MarketConnection { mode: ConnectionMode; apiKey: string; gateway: string; }
@@ -217,6 +217,50 @@ export async function getAlpacaCandles(
     close: Number(bar.c), volume: Number(bar.v ?? 0),
   })).filter(candle => Object.values(candle).every(Number.isFinite) && candle.time > 0);
   return { symbol, resolution, candles, status: candles.length ? "ok" : "no_data" };
+}
+
+
+interface RawNewsItem {
+  category?: string; datetime?: number; headline?: string; id?: number;
+  related?: string; source?: string; summary?: string; url?: string;
+}
+function normalizeNews(items: unknown): MarketNewsItem[] {
+  if (!Array.isArray(items)) return [];
+  return items.map((raw) => {
+    const item = raw as RawNewsItem;
+    return {
+      category: String(item.category ?? "general"),
+      datetime: Number(item.datetime ?? 0),
+      headline: String(item.headline ?? ""),
+      id: Number(item.id ?? 0),
+      related: String(item.related ?? ""),
+      source: String(item.source ?? "Unknown source"),
+      summary: String(item.summary ?? ""),
+      url: String(item.url ?? ""),
+    };
+  }).filter((item) => item.headline && Number.isFinite(item.datetime) && item.datetime > 0 && /^https:\/\//i.test(item.url))
+    .sort((a, b) => b.datetime - a.datetime)
+    .slice(0, 50);
+}
+export async function getMarketNews(connection: MarketConnection, category = "general", signal?: AbortSignal): Promise<MarketNewsItem[]> {
+  const allowed = new Set(["general", "forex", "crypto", "merger"]);
+  if (!allowed.has(category)) throw new MarketApiError("Unsupported market news category.");
+  const query = `category=${encodeURIComponent(category)}`;
+  const data = connection.mode === "worker"
+    ? await request<unknown>(connection, `/api/news?${query}`, `/news?${query}`, signal)
+    : await request<unknown>(connection, "", `/news?${query}`, signal);
+  return normalizeNews(data);
+}
+export async function getCompanyNews(connection: MarketConnection, symbol: string, from: string, to: string, signal?: AbortSignal): Promise<MarketNewsItem[]> {
+  if (!/^[A-Z0-9.-]{1,20}$/.test(symbol)) throw new MarketApiError("Invalid company symbol.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) {
+    throw new MarketApiError("Invalid company-news date range.");
+  }
+  const query = `symbol=${encodeURIComponent(symbol)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+  const data = connection.mode === "worker"
+    ? await request<unknown>(connection, `/api/company-news?${query}`, `/company-news?${query}`, signal)
+    : await request<unknown>(connection, "", `/company-news?${query}`, signal);
+  return normalizeNews(data);
 }
 
 export async function getCandles(connection: MarketConnection, symbol: string, resolution: string, from: number, to: number, signal?: AbortSignal): Promise<{ symbol: string; resolution: string; candles: Candle[]; status: string }> {

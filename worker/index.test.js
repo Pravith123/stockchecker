@@ -66,3 +66,20 @@ test("unknown routes return 404", async () => {
   const response = await worker.fetch(makeRequest("/not-a-route"), env);
   assert.equal(response.status, 404);
 });
+
+test("market news route rejects unsupported categories before provider access", async () => {
+  const response = await worker.fetch(makeRequest("/api/news?category=unknown"), env);
+  assert.equal(response.status, 400);
+});
+test("company news route rejects malformed symbols", async () => {
+  const response = await worker.fetch(makeRequest("/api/company-news?symbol=BAD_SYMBOL!&from=2026-12-01&to=2026-12-10"), env);
+  assert.equal(response.status, 400);
+});
+test("company news route rejects reversed date ranges", async () => {
+  const response = await worker.fetch(makeRequest("/api/company-news?symbol=AAPL&from=2026-12-10&to=2026-12-01"), env);
+  assert.equal(response.status, 400);
+});
+test("company news route caps date ranges", async () => {
+  const response = await worker.fetch(makeRequest("/api/company-news?symbol=AAPL&from=2026-01-01&to=2026-12-01"), env);
+  assert.equal(response.status, 400);
+});
