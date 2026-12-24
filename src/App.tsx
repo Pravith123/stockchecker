@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { loadWatchlist, saveWatchlist } from "./data/watchlist";
 import { exponentialMovingAverage, relativeStrengthIndex, simpleMovingAverage } from "./lib/indicators";
-import { getCandles, getHealth, getQuotes, getSavedApiKey, getSavedConnectionMode, getSavedGateway, normalizeGateway, saveApiKey, saveConnectionMode, saveGateway, searchSymbols } from "./services/marketApi";
+import { getAlpacaCandles, getCandles, getHealth, getQuotes, getSavedAlpacaCredentials, getSavedApiKey, getSavedChartProvider, getSavedConnectionMode, getSavedGateway, normalizeGateway, saveAlpacaCredentials, saveApiKey, saveChartProvider, saveConnectionMode, saveGateway, searchSymbols, type ChartProvider } from "./services/marketApi";
 import type { Candle, QuoteSnapshot, SymbolSearchResult } from "./types";
 
 const money = (value?: number) => typeof value === "number" && Number.isFinite(value)
@@ -80,15 +80,15 @@ function CandleChart({candles,showSma,showEma}:{candles:Candle[];showSma:boolean
     <text x={width-right} y={height-5} textAnchor="end" className="chart-label">{new Date(candles[candles.length-1].time*1000).toLocaleDateString()}</text>
   </svg>;
 }
-function ChartPanel({symbol,quote,candles,candleState,candleError,resolution,onResolution,refreshing}:{symbol:string;quote?:QuoteSnapshot;candles:Candle[];candleState:"idle"|"loading"|"ready"|"error";candleError:string;resolution:string;onResolution:(v:string)=>void;refreshing:boolean}) {
+function ChartPanel({symbol,quote,candles,candleState,candleError,resolution,onResolution,refreshing,chartProvider}:{symbol:string;quote?:QuoteSnapshot;candles:Candle[];candleState:"idle"|"loading"|"ready"|"error";candleError:string;resolution:string;onResolution:(v:string)=>void;refreshing:boolean;chartProvider:ChartProvider}) {
   const [smaOn,setSmaOn]=useState(false);const [emaOn,setEmaOn]=useState(false);
   const rsi=useMemo(()=>relativeStrengthIndex(candles.map(c=>c.close)),[candles]);
   return <section className="panel chart-panel">
-    <div className="panel-heading chart-heading"><div><div className="eyebrow">LINKED MARKET CHART <span className="link-badge">A</span></div><div className="chart-title"><h2>{symbol}</h2><span>{nameMap[symbol]||"Selected security"}</span></div></div>
+    <div className="panel-heading chart-heading"><div><div className="eyebrow">HISTORICAL PRICE CHART <span className="link-badge">{chartProvider==="alpaca"?"ALPACA · IEX":"FINNHUB"}</span></div><div className="chart-title"><h2>{symbol}</h2><span>{nameMap[symbol]||"Selected security"}</span></div></div>
       <div className="chart-price"><b>{money(quote?.current)}</b><span className={quote?(quote.change>=0?"positive":"negative"):"muted"}>{quote?`${quote.change>=0?"+":"−"}${money(Math.abs(quote.change))} · ${quote.percentChange.toFixed(2)}%`:"Waiting for provider quote"}</span></div></div>
     <div className="chart-toolbar"><div className="segmented">{resolutions.map(r=><button key={r.v} className={resolution===r.v?"active":""} onClick={()=>onResolution(r.v)}>{r.l}</button>)}</div>
       <div className="segmented"><button className={smaOn?"active":""} onClick={()=>setSmaOn(v=>!v)}>SMA 20</button><button className={emaOn?"active":""} onClick={()=>setEmaOn(v=>!v)}>EMA 20</button></div></div>
-    <div className="chart-status"><i className={candleState==="ready"?"good-dot":"warning-dot"}/>{candleState==="loading"?"LOADING PROVIDER HISTORY":candleState==="ready"?"FINNHUB HISTORICAL OHLCV":candleState==="error"?"HISTORY UNAVAILABLE":"NO HISTORICAL DATA"}{refreshing&&<span className="refreshing">QUOTE REFRESHING</span>}</div>
+    <div className="chart-status"><i className={candleState==="ready"?"good-dot":"warning-dot"}/>{candleState==="loading"?"LOADING HISTORICAL BARS":candleState==="ready"?(chartProvider==="alpaca"?"ALPACA IEX HISTORICAL OHLCV":"FINNHUB HISTORICAL OHLCV"):candleState==="error"?"HISTORY UNAVAILABLE":"NO HISTORICAL DATA"}{refreshing&&<span className="refreshing">QUOTE REFRESHING</span>}</div>
     {candleState==="error"&&<div className="chart-message">{candleError}</div>}
     <div className="chart-wrap"><CandleChart candles={candles} showSma={smaOn} showEma={emaOn}/></div>
     <div className="chart-legend"><span><i className="legend-up"/>UP</span><span><i className="legend-down"/>DOWN</span>{smaOn&&<span><i className="legend-sma"/>SMA 20</span>}{emaOn&&<span><i className="legend-ema"/>EMA 20</span>}<span>RSI 14 <b>{rsi===null?"—":rsi.toFixed(1)}</b></span></div>
@@ -102,14 +102,18 @@ function QuoteDetails({quote}:{quote?:QuoteSnapshot}) {
     <p className="micro-note">The quote snapshot endpoint does not supply bid/ask depth or consolidated time-and-sales. Those values are not fabricated.</p>
   </section>;
 }
-function SettingsPage({ mode, apiKey, gateway, onModeChange, onApiKeySave, onGatewaySave }: {
-  mode:"local"|"worker"; apiKey:string; gateway:string;
+function SettingsPage({ mode, apiKey, gateway, chartProvider, alpacaKeyId, alpacaSecret, onModeChange, onApiKeySave, onGatewaySave, onChartProviderChange, onAlpacaSave }: {
+  mode:"local"|"worker"; apiKey:string; gateway:string; chartProvider:ChartProvider; alpacaKeyId:string; alpacaSecret:string;
   onModeChange:(mode:"local"|"worker")=>void;
   onApiKeySave:(key:string)=>void; onGatewaySave:(url:string)=>void;
+  onChartProviderChange:(provider:ChartProvider)=>void; onAlpacaSave:(keyId:string,secret:string)=>void;
 }) {
   const [keyDraft,setKeyDraft]=useState(apiKey);
   const [gatewayDraft,setGatewayDraft]=useState(gateway);
+  const [alpacaKeyDraft,setAlpacaKeyDraft]=useState(alpacaKeyId);
+  const [alpacaSecretDraft,setAlpacaSecretDraft]=useState(alpacaSecret);
   const [showKey,setShowKey]=useState(false);
+  const [showAlpacaSecret,setShowAlpacaSecret]=useState(false);
   const [message,setMessage]=useState("");
   const [error,setError]=useState("");
   function saveKey(event:FormEvent<HTMLFormElement>) {
@@ -121,6 +125,11 @@ function SettingsPage({ mode, apiKey, gateway, onModeChange, onApiKeySave, onGat
     event.preventDefault(); setError(""); setMessage("");
     try { onGatewaySave(normalizeGateway(gatewayDraft)); setMessage(gatewayDraft.trim() ? "Secure Worker URL saved in this browser." : "Worker URL cleared."); }
     catch (err) { setError(err instanceof Error ? err.message : "Invalid Worker URL."); }
+  }
+  function saveAlpaca(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(""); setMessage("");
+    try { onAlpacaSave(alpacaKeyDraft.trim(),alpacaSecretDraft.trim()); setMessage(alpacaKeyDraft.trim() ? "Alpaca credentials saved in this browser." : "Alpaca credentials cleared."); }
+    catch (err) { setError(err instanceof Error ? err.message : "Could not save Alpaca credentials."); }
   }
   return <div className="settings-layout">
     <section className="panel settings-panel">
@@ -152,6 +161,24 @@ function SettingsPage({ mode, apiKey, gateway, onModeChange, onApiKeySave, onGat
         <div className="settings-actions"><button className="small-button primary" type="submit">SAVE WORKER URL</button><span className="saved-indicator">{gateway?"WORKER URL SAVED":"NO WORKER URL SAVED"}</span></div>
         <p className="micro-note">The Finnhub token is configured as a Cloudflare Worker secret. Deployment steps are in worker/README.md.</p>
       </form>}
+      <div className="settings-form chart-source-settings">
+        <div className="eyebrow">CHART HISTORY PROVIDER</div>
+        <h3>Choose the candle source</h3>
+        <p className="settings-intro">Quotes and symbol search stay on Finnhub. This setting only changes where historical candles come from.</p>
+        <div className="settings-mode-grid chart-provider-grid">
+          <button type="button" className={chartProvider==="finnhub"?"mode-card selected":"mode-card"} onClick={()=>onChartProviderChange("finnhub")}><b>Finnhub</b><small>Use the current Finnhub candle endpoint.</small><i>{chartProvider==="finnhub"?"SELECTED":"SELECT"}</i></button>
+          <button type="button" className={chartProvider==="alpaca"?"mode-card selected":"mode-card"} onClick={()=>onChartProviderChange("alpaca")}><b>Alpaca · IEX</b><small>Use Alpaca historical stock bars on the IEX feed.</small><i>{chartProvider==="alpaca"?"SELECTED":"SELECT"}</i></button>
+        </div>
+        {chartProvider==="alpaca"&&<form className="alpaca-credentials-form" onSubmit={saveAlpaca}>
+          <label className="field-label" htmlFor="alpaca-key-id">ALPACA API KEY ID</label>
+          <input id="alpaca-key-id" className="control" type="text" value={alpacaKeyDraft} onChange={e=>setAlpacaKeyDraft(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Paste API key ID"/>
+          <label className="field-label" htmlFor="alpaca-secret">ALPACA API SECRET</label>
+          <div className="secret-input-row"><input id="alpaca-secret" className="control secret-input" type={showAlpacaSecret?"text":"password"} value={alpacaSecretDraft} onChange={e=>setAlpacaSecretDraft(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Paste API secret"/><button type="button" className="small-button" onClick={()=>setShowAlpacaSecret(v=>!v)}>{showAlpacaSecret?"HIDE":"REVEAL"}</button></div>
+          <div className="settings-actions"><button className="small-button primary" type="submit">SAVE LOCALLY</button><button className="small-button danger" type="button" onClick={()=>{setAlpacaKeyDraft("");setAlpacaSecretDraft("");onAlpacaSave("","");setMessage("Alpaca credentials cleared.");setError("");}}>CLEAR CREDENTIALS</button><span className="saved-indicator">{alpacaKeyId&&alpacaSecret?"ALPACA CREDENTIALS SAVED":"NO ALPACA CREDENTIALS SAVED"}</span></div>
+          <div className="local-key-warning"><b>BROWSER STORAGE SECURITY</b><p>Both values are stored in this browser’s localStorage and sent in Alpaca request headers. They are not uploaded to GitHub, but they are accessible to scripts running on this page and to anyone with access to this browser profile. Use only credentials you are authorized to use on a trusted device. This connection is read-only and calls the market-data endpoint only.</p></div>
+          <p className="micro-note">The free Basic feed is IEX-only and has market-data history limits. It is not the full consolidated SIP feed. Plan permissions and rate limits still apply.</p>
+        </form>}
+      </div>
       {message&&<p className="settings-success">{message}</p>}
       {error&&<p className="inline-error">{error}</p>}
     </section>
@@ -161,6 +188,8 @@ function SettingsPage({ mode, apiKey, gateway, onModeChange, onApiKeySave, onGat
       <div className="connection-row"><span>Local key</span><b>{apiKey?"Saved":"Not saved"}</b></div>
       <div className="connection-row"><span>Worker URL</span><b>{gateway?"Saved":"Not configured"}</b></div>
       <div className="connection-row"><span>Storage</span><b>This browser only</b></div>
+      <div className="connection-row"><span>Chart history</span><b>{chartProvider==="alpaca"?"Alpaca IEX":"Finnhub"}</b></div>
+      <div className="connection-row"><span>Alpaca credentials</span><b>{alpacaKeyId&&alpacaSecret?"Saved locally":"Not configured"}</b></div>
       <div className="settings-help"><b>Recommended for personal use</b><p>Local mode is convenient for one trusted device. Secure Worker mode is the better choice for shared devices or a public-facing setup.</p></div>
       <div className="settings-help"><b>Data availability</b><p>Finnhub plan limits still apply. Historical stock candles require Premium access on Finnhub.</p></div>
     </aside>
@@ -171,6 +200,8 @@ function App() {
   const [gateway,setGateway]=useState(getSavedGateway);
   const [apiKey,setApiKey]=useState(getSavedApiKey);
   const [connectionMode,setConnectionMode]=useState(getSavedConnectionMode);
+  const [alpacaCredentials,setAlpacaCredentials]=useState(getSavedAlpacaCredentials);
+  const [chartProvider,setChartProvider]=useState<ChartProvider>(getSavedChartProvider);
   const [watchlist,setWatchlist]=useState(loadWatchlist);const [selected,setSelected]=useState("AAPL");
   const [quotes,setQuotes]=useState<Record<string,QuoteSnapshot>>({});
   const [connection,setConnection]=useState<"missing"|"checking"|"connected"|"error">("missing");
@@ -206,19 +237,25 @@ function App() {
   },[connectionConfig,symbolKey,configured]);
 
   useEffect(()=>{
-    if(!configured){setCandles([]);setCandleState("idle");setCandleError("");return;}
-    const controller=new AbortController();setCandleState("loading");setCandleError("");
+    const alpacaConfigured=Boolean(alpacaCredentials.apiKeyId&&alpacaCredentials.apiSecret);
+    if(chartProvider==="alpaca"&&!alpacaConfigured){setCandles([]);setCandleState("error");setCandleError("Add both Alpaca credentials in Settings to load historical chart data.");return;}
+    if(chartProvider==="finnhub"&&!configured){setCandles([]);setCandleState("idle");setCandleError("");return;}
+    const controller=new AbortController();setCandles([]);setCandleState("loading");setCandleError("");
     const now=Math.floor(Date.now()/1000);
     const ranges:Record<string,number>={"1":2*86400,"5":7*86400,"15":14*86400,"60":30*86400,D:365*86400,W:5*365*86400};
-    void getCandles(connectionConfig,selected,resolution,now-ranges[resolution],now,controller.signal)
-      .then(result=>{setCandles(result.candles);setCandleState(result.candles.length?"ready":"error");if(!result.candles.length)setCandleError("Finnhub returned no candles for this symbol and interval.");})
+    const request=chartProvider==="alpaca"
+      ? getAlpacaCandles(alpacaCredentials,selected,resolution,now-ranges[resolution],now,controller.signal)
+      : getCandles(connectionConfig,selected,resolution,now-ranges[resolution],now,controller.signal);
+    void request.then(result=>{setCandles(result.candles);setCandleState(result.candles.length?"ready":"error");if(!result.candles.length)setCandleError(chartProvider==="alpaca"?"Alpaca returned no IEX candles for this symbol and interval. Check the requested date range and data permissions.":"Finnhub returned no candles for this symbol and interval.");})
       .catch(err=>{if(err instanceof DOMException&&err.name==="AbortError")return;setCandles([]);setCandleState("error");setCandleError(err instanceof Error?err.message:"Historical data request failed.");});
     return()=>controller.abort();
-  },[connectionConfig,configured,selected,resolution]);
+  },[connectionConfig,configured,selected,resolution,chartProvider,alpacaCredentials]);
 
   function setApiKeyLocally(value:string){saveApiKey(value);setApiKey(value);if(value){saveConnectionMode("local");setConnectionMode("local");}setQuotes({});}
   function setWorkerUrl(value:string){saveGateway(value);setGateway(value);if(value){saveConnectionMode("worker");setConnectionMode("worker");}setQuotes({});}
   function changeConnectionMode(value:"local"|"worker"){saveConnectionMode(value);setConnectionMode(value);setQuotes({});}
+  function changeChartProvider(value:ChartProvider){saveChartProvider(value);setChartProvider(value);}
+  function saveAlpacaLocally(keyId:string,secret:string){saveAlpacaCredentials(keyId,secret);setAlpacaCredentials({apiKeyId:keyId,apiSecret:secret});}
   function addSymbol(result:SymbolSearchResult){const symbol=result.symbol.toUpperCase();setWatchlist(current=>current.includes(symbol)?current:[...current,symbol].slice(0,50));setSelected(symbol);setSearching(false);setActiveNav("Workspace");}
   function removeSymbol(symbol:string){setWatchlist(current=>{const next=current.filter(item=>item!==symbol);if(symbol===selected&&next.length)setSelected(next[0]);return next;});}
   const quote=quotes[selected];const quoteAge=quote?Math.max(0,Math.floor(Date.now()/1000)-quote.timestamp):null;
@@ -244,11 +281,11 @@ function App() {
       <main className="main-content">
         <div className="page-heading"><div><div className="eyebrow">MARKETS / {activeNav.toUpperCase()}</div><h1>{activeNav==="Workspace"?"Market workspace":activeNav}</h1><p>Provider-backed market information. No trading or account simulation on this page.</p></div><div className="heading-right"><Badge state={connection}/><button className="small-button" onClick={()=>setActiveNav("Settings")}><Icon name="settings"/> DATA SETTINGS</button></div></div>
         {connectionError&&<div className="connection-warning"><b>MARKET DATA NOTICE</b><span>{connectionError}</span></div>}
-        {activeNav==="Settings"?<SettingsPage mode={connectionMode} apiKey={apiKey} gateway={gateway} onModeChange={changeConnectionMode} onApiKeySave={setApiKeyLocally} onGatewaySave={setWorkerUrl}/>:["Workspace","Watchlists","Charts"].includes(activeNav)?<>
+        {activeNav==="Settings"?<SettingsPage mode={connectionMode} apiKey={apiKey} gateway={gateway} chartProvider={chartProvider} alpacaKeyId={alpacaCredentials.apiKeyId} alpacaSecret={alpacaCredentials.apiSecret} onModeChange={changeConnectionMode} onApiKeySave={setApiKeyLocally} onGatewaySave={setWorkerUrl} onChartProviderChange={changeChartProvider} onAlpacaSave={saveAlpacaLocally}/>:["Workspace","Watchlists","Charts"].includes(activeNav)?<>
           {searching&&<SearchPanel connection={connectionConfig} onAdd={addSymbol}/>}
           <div className="workspace-grid">
             <div className="left-column"><Watchlist symbols={watchlist} quotes={quotes} selected={selected} onSelect={setSelected} onRemove={removeSymbol}/><button className="add-symbol-button" onClick={()=>setSearching(v=>!v)}><Icon name="plus"/> FIND SYMBOL</button></div>
-            <div className="center-column"><ChartPanel symbol={selected} quote={quote} candles={candles} candleState={candleState} candleError={candleError} resolution={resolution} onResolution={setResolution} refreshing={refreshing}/><QuoteDetails quote={quote}/></div>
+            <div className="center-column"><ChartPanel symbol={selected} quote={quote} candles={candles} candleState={candleState} candleError={candleError} resolution={resolution} onResolution={setResolution} refreshing={refreshing} chartProvider={chartProvider}/><QuoteDetails quote={quote}/></div>
             <div className="right-column">
               <section className="panel data-status-panel"><div className="panel-heading"><div><div className="eyebrow">DATA CONNECTION</div><h2>Feed status</h2></div><Badge state={connection}/></div>
                 <div className="connection-row"><span>Provider</span><b>Finnhub</b></div><div className="connection-row"><span>Connection</span><b>{connectionMode==="local"?(apiKey?"Browser-local key":"Key not saved"):(gateway?new URL(gateway).host:"Worker not configured")}</b></div><div className="connection-row"><span>Quote refresh</span><b>30 seconds</b></div><div className="connection-row"><span>Last request</span><b>{lastRefresh?new Date(lastRefresh).toLocaleTimeString():"—"}</b></div>
