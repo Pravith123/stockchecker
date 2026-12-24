@@ -9,7 +9,7 @@ A desktop-first, brokerage-inspired market workspace. The first milestone builds
 - Fidelity-inspired linked symbol selection for the watchlist, chart, depth panel, and order ticket.
 - A separate synthetic market engine updating demo quotes every 500 ms.
 - Explicit sample/simulated labels. None of the displayed prices, spreads, volume, or depth are exchange data.
-- GitHub Actions workflow for type-checking, production builds, and GitHub Pages deployment.
+- GitHub Actions workflow for type-checking and production builds.
 
 ## Run locally
 
@@ -27,7 +27,7 @@ npm run build
 
 ## GitHub Pages
 
-The Vite base path is configured for `https://<owner>.github.io/stockchecker/`. The workflow deploys the `dist` folder after both checks pass. In repository Settings → Pages, select **GitHub Actions** as the build and deployment source if it is not already selected.
+The Vite base path is configured for `https://<owner>.github.io/stockchecker/`. The build is configured for the `/stockchecker/` project path. To publish it, first open repository Settings → Pages and select **GitHub Actions** as the build and deployment source. The Pages deployment workflow will be switched on after that one-time setting is available.
 
 ## Market-data security
 
