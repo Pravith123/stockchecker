@@ -262,7 +262,7 @@ function App() {
   const nav=[{group:"WORKSPACE",items:[["Workspace","grid"],["Watchlists","list"],["Charts","chart"]]},{group:"DISCOVERY",items:[["Scanner","scan"],["News & Tape","news"]]},{group:"PREFERENCES",items:[["Settings","settings"]]}];
   return <div className="app-shell">
     <header className="topbar">
-      <div className="brand"><div className="brand-mark"><span/></div><div><div className="brand-name">STOCK<span>CHECKER</span></div><div className="brand-caption">MARKET RESEARCH WORKSTATION <b>v0.2</b></div></div></div>
+      <div className="brand"><div className="brand-mark"><span/></div><div><div className="brand-name">STOCK<span>CHECKER</span></div><div className="brand-caption">MARKET RESEARCH WORKSTATION <b>v0.4</b></div></div></div>
       <div className="topbar-center"><span className={connection==="connected"?"data-pulse connected":"data-pulse"}/> MARKET DATA <span className="top-divider"/> SNAPSHOT REFRESH · 30 SEC</div>
       <div className="topbar-actions"><Badge state={connection}/><button className="icon-button" onClick={()=>setActiveNav("Settings")} aria-label="Market-data settings"><Icon name="settings"/></button><div className="avatar">SC</div></div>
     </header>
@@ -298,7 +298,7 @@ function App() {
         </>:<section className="panel phase-placeholder"><div className="placeholder-icon"><Icon name="grid"/></div><div className="eyebrow">ROADMAP MODULE</div><h2>{activeNav} is a later phase</h2><p>This module will be connected when its underlying provider data is available. Nothing here is populated with fabricated market information.</p><button className="back-button" onClick={()=>setActiveNav("Workspace")}>Return to workspace <Icon name="arrow"/></button></section>}
       </main>
     </div>
-    <footer className="statusbar"><span><i className={connection==="connected"?"status-green":"status-amber"}/>{connection==="connected"?"PROVIDER CONNECTED":"NO VERIFIED MARKET FEED"}</span><span>DATA: FINNHUB VIA CONFIGURED SOURCE</span><span>QUOTE AGE <b>{quoteAge===null?"—":`${quoteAge}s`}</b></span><span>STOCK CHECKER BUILD 0.2.0</span></footer>
+    <footer className="statusbar"><span><i className={connection==="connected"?"status-green":"status-amber"}/>{connection==="connected"?"PROVIDER CONNECTED":"NO VERIFIED MARKET FEED"}</span><span>DATA: FINNHUB VIA CONFIGURED SOURCE</span><span>QUOTE AGE <b>{quoteAge===null?"—":`${quoteAge}s`}</b></span><span>STOCK CHECKER BUILD 0.4.0</span></footer>
 
   </div>;
 }
