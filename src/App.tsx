@@ -291,19 +291,23 @@ function App() {
   const [connectionMode,setConnectionMode]=useState(getSavedConnectionMode);
   const [alpacaCredentials,setAlpacaCredentials]=useState(getSavedAlpacaCredentials);
   const [chartProvider,setChartProvider]=useState<ChartProvider>(getSavedChartProvider);
-  const [watchlist,setWatchlist]=useState(loadWatchlist);const [selected,setSelected]=useState("AAPL");
+  const [watchlists,setWatchlists]=useState(loadNamedWatchlists);const [activeListId,setActiveListId]=useState(loadActiveWatchlistId);const [selected,setSelected]=useState("AAPL");
   const [quotes,setQuotes]=useState<Record<string,QuoteSnapshot>>({});
   const [connection,setConnection]=useState<"missing"|"checking"|"connected"|"error">("missing");
   const [connectionError,setConnectionError]=useState("");const [lastRefresh,setLastRefresh]=useState(0);const [refreshing,setRefreshing]=useState(false);
   const [resolution,setResolution]=useState("D");const [candles,setCandles]=useState<Candle[]>([]);
   const [candleState,setCandleState]=useState<"idle"|"loading"|"ready"|"error">("idle");const [candleError,setCandleError]=useState("");
   const [activeNav,setActiveNav]=useState("Workspace");const [searching,setSearching]=useState(false);
+  const activeList=watchlists.find(list=>list.id===activeListId)??watchlists[0];
+  const watchlist=activeList?.symbols??[];
   const symbolKey=watchlist.join(",");
   const connectionConfig=useMemo(()=>({mode:connectionMode,apiKey,gateway}),[connectionMode,apiKey,gateway]);
   const configured=connectionMode==="local"?Boolean(apiKey):Boolean(gateway);
-  useEffect(()=>saveWatchlist(watchlist),[watchlist]);
+  function updateActiveSymbols(next:string[]|((current:string[])=>string[])){setWatchlists(current=>current.map(list=>list.id===activeListId?{...list,symbols:(typeof next==="function"?next(list.symbols):next).slice(0,50)}:list));}
+  useEffect(()=>{saveNamedWatchlists(watchlists);saveActiveWatchlistId(activeListId);saveWatchlist(watchlist);},[watchlists,activeListId,symbolKey]);
 
   useEffect(()=>{
+    if(!watchlist.length){setConnection("missing");setConnectionError("");setQuotes({});return;}
     if(!configured){setConnection("missing");setConnectionError("");setQuotes({});return;}
     const controller=new AbortController();let active=true;
     async function refresh(){
@@ -326,6 +330,7 @@ function App() {
   },[connectionConfig,symbolKey,configured]);
 
   useEffect(()=>{
+    if(!selected){setCandles([]);setCandleState("idle");setCandleError("");return;}
     const alpacaConfigured=Boolean(alpacaCredentials.apiKeyId&&alpacaCredentials.apiSecret);
     if(chartProvider==="alpaca"&&!alpacaConfigured){setCandles([]);setCandleState("error");setCandleError("Add both Alpaca credentials in Settings to load historical chart data.");return;}
     if(chartProvider==="finnhub"&&!configured){setCandles([]);setCandleState("idle");setCandleError("");return;}
@@ -345,8 +350,12 @@ function App() {
   function changeConnectionMode(value:"local"|"worker"){saveConnectionMode(value);setConnectionMode(value);setQuotes({});}
   function changeChartProvider(value:ChartProvider){saveChartProvider(value);setChartProvider(value);}
   function saveAlpacaLocally(keyId:string,secret:string){saveAlpacaCredentials(keyId,secret);setAlpacaCredentials({apiKeyId:keyId,apiSecret:secret});}
-  function addSymbol(result:SymbolSearchResult){const symbol=result.symbol.toUpperCase();setWatchlist(current=>current.includes(symbol)?current:[...current,symbol].slice(0,50));setSelected(symbol);setSearching(false);setActiveNav("Workspace");}
-  function removeSymbol(symbol:string){setWatchlist(current=>{const next=current.filter(item=>item!==symbol);if(symbol===selected&&next.length)setSelected(next[0]);return next;});}
+  function switchWatchlist(id:string){const list=watchlists.find(item=>item.id===id);if(!list)return;setActiveListId(id);setSelected(list.symbols[0]??"");}
+  function createWatchlist(name:string){if(watchlists.length>=20)return;const id="list-"+Date.now().toString(36);setWatchlists(current=>[...current,{id,name:name.trim().slice(0,32),symbols:[]}]);setActiveListId(id);setSelected("");}
+  function renameWatchlist(id:string,name:string){setWatchlists(current=>current.map(list=>list.id===id?{...list,name:name.trim().slice(0,32)}:list));}
+  function deleteWatchlist(id:string){if(watchlists.length<=1)return;const next=watchlists.filter(list=>list.id!==id);setWatchlists(next);if(activeListId===id){setActiveListId(next[0].id);setSelected(next[0].symbols[0]??"");}}
+  function addSymbol(result:SymbolSearchResult){const symbol=result.symbol.toUpperCase();updateActiveSymbols(current=>current.includes(symbol)?current:[...current,symbol].slice(0,50));setSelected(symbol);setSearching(false);setActiveNav("Workspace");}
+  function removeSymbol(symbol:string){updateActiveSymbols(current=>{const next=current.filter(item=>item!==symbol);if(symbol===selected)setSelected(next[0]??"");return next;});}
   const quote=quotes[selected];const quoteAge=quote?Math.max(0,Math.floor(Date.now()/1000)-quote.timestamp):null;
   const nav=[{group:"WORKSPACE",items:[["Workspace","grid"],["Watchlists","list"],["Charts","chart"]]},{group:"DISCOVERY",items:[["Scanner","scan"],["News & Tape","news"]]},{group:"PREFERENCES",items:[["Settings","settings"]]}];
   return <div className="app-shell">
@@ -370,21 +379,34 @@ function App() {
       <main className="main-content">
         <div className="page-heading"><div><div className="eyebrow">MARKETS / {activeNav.toUpperCase()}</div><h1>{activeNav==="Workspace"?"Market workspace":activeNav}</h1><p>Provider-backed market information. No trading or account simulation on this page.</p></div><div className="heading-right"><Badge state={connection}/><button className="small-button" onClick={()=>setActiveNav("Settings")}><Icon name="settings"/> DATA SETTINGS</button></div></div>
         {connectionError&&<div className="connection-warning"><b>MARKET DATA NOTICE</b><span>{connectionError}</span></div>}
-        {activeNav==="Settings"?<SettingsPage mode={connectionMode} apiKey={apiKey} gateway={gateway} chartProvider={chartProvider} alpacaKeyId={alpacaCredentials.apiKeyId} alpacaSecret={alpacaCredentials.apiSecret} onModeChange={changeConnectionMode} onApiKeySave={setApiKeyLocally} onGatewaySave={setWorkerUrl} onChartProviderChange={changeChartProvider} onAlpacaSave={saveAlpacaLocally}/>:["Workspace","Watchlists","Charts"].includes(activeNav)?<>
+        {activeNav==="Settings"?<SettingsPage mode={connectionMode} apiKey={apiKey} gateway={gateway} chartProvider={chartProvider} alpacaKeyId={alpacaCredentials.apiKeyId} alpacaSecret={alpacaCredentials.apiSecret} onModeChange={changeConnectionMode} onApiKeySave={setApiKeyLocally} onGatewaySave={setWorkerUrl} onChartProviderChange={changeChartProvider} onAlpacaSave={saveAlpacaLocally}/>:
+        activeNav==="Workspace"?<>
           {searching&&<SearchPanel connection={connectionConfig} onAdd={addSymbol}/>}
           <div className="workspace-grid">
             <div className="left-column"><Watchlist symbols={watchlist} quotes={quotes} selected={selected} onSelect={setSelected} onRemove={removeSymbol}/><button className="add-symbol-button" onClick={()=>setSearching(v=>!v)}><Icon name="plus"/> FIND SYMBOL</button></div>
             <div className="center-column"><ChartPanel symbol={selected} quote={quote} candles={candles} candleState={candleState} candleError={candleError} resolution={resolution} onResolution={setResolution} refreshing={refreshing} chartProvider={chartProvider}/><QuoteDetails quote={quote}/></div>
             <div className="right-column">
               <section className="panel data-status-panel"><div className="panel-heading"><div><div className="eyebrow">DATA CONNECTION</div><h2>Feed status</h2></div><Badge state={connection}/></div>
-                <div className="connection-row"><span>Provider</span><b>Finnhub</b></div><div className="connection-row"><span>Connection</span><b>{connectionMode==="local"?(apiKey?"Browser-local key":"Key not saved"):(gateway?new URL(gateway).host:"Worker not configured")}</b></div><div className="connection-row"><span>Quote refresh</span><b>30 seconds</b></div><div className="connection-row"><span>Last request</span><b>{lastRefresh?new Date(lastRefresh).toLocaleTimeString():"—"}</b></div>
+                <div className="connection-row"><span>Quote provider</span><b>Finnhub</b></div><div className="connection-row"><span>Connection</span><b>{connectionMode==="local"?(apiKey?"Browser-local key":"Key not saved"):(gateway?new URL(gateway).host:"Worker not configured")}</b></div><div className="connection-row"><span>Quote refresh</span><b>30 seconds</b></div><div className="connection-row"><span>Last request</span><b>{lastRefresh?new Date(lastRefresh).toLocaleTimeString():"—"}</b></div>
                 <button className="small-button full" onClick={()=>setActiveNav("Settings")}>CONFIGURE CONNECTION</button><p className="micro-note">Snapshots refresh every 30 seconds. This is polling, not a WebSocket stream.</p>
               </section>
-              <section className="panel market-notes"><div className="eyebrow">DATA INTEGRITY</div><h2>What this feed shows</h2><p>Last price, net change, session high/low, open and previous close from the provider.</p><p>Bid/ask, Level 2 depth, options analytics and consolidated time & sales are not inferred or invented.</p></section>
+              <section className="panel market-notes"><div className="eyebrow">DATA INTEGRITY</div><h2>What this feed shows</h2><p>Last price, net change, session high/low, open and previous close from the provider.</p><p>Bid/ask, Level 2 depth, options analytics and consolidated time &amp; sales are not inferred or invented.</p></section>
               <section className="panel research-actions"><div className="eyebrow">SYMBOL DISCOVERY</div><h2>Explore securities</h2><p>Search Finnhub's supported US symbols by ticker or company name.</p><button className="small-button primary full" onClick={()=>setSearching(v=>!v)}><Icon name="search"/> SEARCH SYMBOLS</button></section>
             </div>
           </div>
-        </>:<section className="panel phase-placeholder"><div className="placeholder-icon"><Icon name="grid"/></div><div className="eyebrow">ROADMAP MODULE</div><h2>{activeNav} is a later phase</h2><p>This module will be connected when its underlying provider data is available. Nothing here is populated with fabricated market information.</p><button className="back-button" onClick={()=>setActiveNav("Workspace")}>Return to workspace <Icon name="arrow"/></button></section>}
+        </>:
+        activeNav==="Watchlists"?<>
+          {searching&&<SearchPanel connection={connectionConfig} onAdd={addSymbol}/>}
+          <div className="module-action-row"><span>Manage local groups and symbol membership.</span><button className="small-button primary" onClick={()=>setSearching(v=>!v)}><Icon name="plus"/> FIND SYMBOL</button></div>
+          <WatchlistsPage lists={watchlists} activeListId={activeListId} quotes={quotes} selected={selected} onSwitch={switchWatchlist} onCreate={createWatchlist} onRename={renameWatchlist} onDelete={deleteWatchlist} onSelect={symbol=>{setSelected(symbol);setActiveNav("Charts");}} onRemove={removeSymbol}/>
+        </>:
+        activeNav==="Charts"?<>
+          <div className="chart-symbol-bar"><span className="eyebrow">CHART SYMBOLS</span><div className="chart-symbol-pills">{watchlist.map(symbol=><button key={symbol} className={selected===symbol?"active":""} onClick={()=>setSelected(symbol)}>{symbol}</button>)}<button className="add-chart-symbol" onClick={()=>setActiveNav("Watchlists")}><Icon name="plus"/> MANAGE</button></div></div>
+          <div className="charts-page"><ChartPanel symbol={selected} quote={quote} candles={candles} candleState={candleState} candleError={candleError} resolution={resolution} onResolution={setResolution} refreshing={refreshing} chartProvider={chartProvider}/><QuoteDetails quote={quote}/></div>
+        </>:
+        activeNav==="Scanner"?<ScannerPage symbols={watchlist} quotes={quotes} selected={selected} onSelect={symbol=>{setSelected(symbol);setActiveNav("Charts");}}/>:
+        activeNav==="News & Tape"?<NewsPage connection={connectionConfig} configured={configured} selected={selected} onOpenSettings={()=>setActiveNav("Settings")}/>:
+        <section className="panel phase-placeholder"><div className="placeholder-icon"><Icon name="grid"/></div><div className="eyebrow">READ-ONLY MODULE</div><h2>{activeNav}</h2><p>This workspace only shows provider-backed information. No account simulation, order routing, or fabricated market data is included.</p><button className="back-button" onClick={()=>setActiveNav("Workspace")}>Return to workspace <Icon name="arrow"/></button></section>}
       </main>
     </div>
     <footer className="statusbar"><span><i className={connection==="connected"?"status-green":"status-amber"}/>{connection==="connected"?"PROVIDER CONNECTED":"NO VERIFIED MARKET FEED"}</span><span>DATA: FINNHUB VIA CONFIGURED SOURCE</span><span>QUOTE AGE <b>{quoteAge===null?"—":`${quoteAge}s`}</b></span><span>STOCK CHECKER BUILD 0.4.0</span></footer>
