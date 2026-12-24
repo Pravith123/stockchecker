@@ -1,46 +1,41 @@
 # Stock Checker
 
-A desktop-first, brokerage-inspired market workspace. The first milestone builds the visual workspace, synchronized symbol selection, and isolated synthetic quote engine.
+A desktop-first, read-only market research terminal built with React, TypeScript and Vite.
 
-## Phase 1 delivered
+## Current release: Phase 2
 
-- React + TypeScript + Vite application scaffold.
-- Dense dark terminal UI with account ribbon and responsive navigation.
-- Fidelity-inspired linked symbol selection for the watchlist, chart, depth panel, and order ticket.
-- A separate synthetic market engine updating demo quotes every 500 ms.
-- Explicit sample/simulated labels. None of the displayed prices, spreads, volume, or depth are exchange data.
-- GitHub Actions workflow for type-checking and production builds.
+- Professional dark workspace with linked symbol panels.
+- No mock account, demo balance, synthetic quote engine, fake depth or order ticket on the main workspace.
+- Finnhub symbol search, quote snapshots and historical OHLCV through a server-side Cloudflare Worker.
+- Candlestick chart with volume bars, SMA 20 and EMA 20 overlays, plus RSI 14 readout.
+- Browser-persisted watchlist.
+- Data connection status, provider timestamps and honest no-data states.
+- GitHub Actions type-check, production build and GitHub Pages deployment.
 
-## Run locally
+## Run frontend
 
-```bash
-npm install
-npm run dev
-```
+    npm install
+    npm run dev
 
-## Verify
+## Configure market data
 
-```bash
-npm run typecheck
-npm run build
-```
+The browser app requires a deployed Worker URL. Follow worker/README.md, set FINNHUB_TOKEN as a Cloudflare Worker secret, deploy, then open Data Settings in Stock Checker and save the Worker URL.
 
-## GitHub Pages
+The Finnhub token must never be added to frontend source, committed to Git, or placed in a VITE_ variable.
 
-The Vite base path is configured for `https://<owner>.github.io/stockchecker/`. The build is configured for the `/stockchecker/` project path. To publish it, first open repository Settings → Pages and select **GitHub Actions** as the build and deployment source. The Pages deployment workflow will be switched on after that one-time setting is available.
+## Data integrity
 
-## Market-data security
+- Every quote displayed comes from the configured Finnhub gateway.
+- No prices or candles are generated when provider data is unavailable.
+- Quote snapshots refresh every 30 seconds and show the provider timestamp. This is polling, not streaming.
+- Finnhub marks /stock/candle as Premium in its current API documentation; candle access depends on account entitlements.
+- Finnhub's quote endpoint does not include bid/ask depth or a consolidated trade tape. Stock Checker does not invent these values.
+- This website is informational. It cannot place orders or connect to a brokerage.
 
-A Finnhub or other market-data token must never be added to frontend source, `.env` files committed to Git, or any `VITE_*` variable. The browser build is public. A later phase will add a server-side proxy (for example, a Cloudflare Worker) and read the token only from an encrypted server-side secret. Until that proxy is implemented, the app uses synthetic prices only.
+## Deployment
 
-## Planned phases
+GitHub Actions verifies TypeScript and the production build, then deploys dist to GitHub Pages on pushes to main.
 
-1. Workspace, account ribbon, symbol linking, and synthetic quote engine.
-2. Market data adapter, symbol directory/search, chart engine, indicators, and data-source status.
-3. Paper order matching engine, order types, bracket/OCO handling, pre-trade checks, and blotter.
-4. Portfolio ledger (FIFO lots), realized/unrealized P&L, account/margin simulation, and risk tools.
-5. Options chain/payoff tools, scanners, news/tape, keyboard workflow, and final quality pass.
+## Optional future module
 
-## Safety boundary
-
-Stock Checker is a paper-trading and market-learning project. It does not connect to a brokerage, route live orders, or execute real-money trades. All synthetic data is clearly identified as such.
+An opt-in paper-trading simulator may be added as a separate page later. It will not be mixed into the read-only market workspace.

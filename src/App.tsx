@@ -1,267 +1,209 @@
-import { useMemo, useState } from "react";
-import { defaultWatchlist } from "./data/seeds";
-import { useMarketEngine } from "./engine/useMarketEngine";
-import type { LinkColor, MarketQuote } from "./types";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { loadWatchlist, saveWatchlist } from "./data/watchlist";
+import { exponentialMovingAverage, relativeStrengthIndex, simpleMovingAverage } from "./lib/indicators";
+import { getCandles, getHealth, getQuotes, getSavedGateway, normalizeGateway, saveGateway, searchSymbols, MarketApiError } from "./services/marketApi";
+import type { Candle, QuoteSnapshot, SymbolSearchResult } from "./types";
 
-const fmtMoney = (value: number, digits = 2) =>
-  value.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: digits, maximumFractionDigits: digits });
-const signedMoney = (value: number) => `${value >= 0 ? "+" : "−"}${fmtMoney(Math.abs(value))}`;
+const money = (value?: number) => typeof value === "number" && Number.isFinite(value)
+  ? value.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—";
+const timeText = (timestamp: number) => timestamp > 0 ? new Date(timestamp * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—";
+const nameMap: Record<string, string> = { AAPL:"Apple Inc.",NVDA:"NVIDIA Corp.",MSFT:"Microsoft Corp.",AMZN:"Amazon.com Inc.",GOOGL:"Alphabet Inc.",META:"Meta Platforms Inc.",TSLA:"Tesla Inc.",SPY:"SPDR S&P 500 ETF" };
+const resolutions = [{v:"1",l:"1m"},{v:"5",l:"5m"},{v:"15",l:"15m"},{v:"60",l:"1H"},{v:"D",l:"1D"},{v:"W",l:"1W"}];
 
 function Icon({ name }: { name: string }) {
-  const paths: Record<string, string> = {
-    grid: "M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z",
-    chart: "M3 3v18h18 M7 14l4-4 4 3 6-8",
-    list: "M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01",
-    briefcase: "M3 7h18v14H3z M8 7V4h8v3 M3 12h18 M10 12v2h4v-2",
-    scan: "M4 7V4h3 M17 4h3v3 M20 17v3h-3 M7 20H4v-3 M4 12h16",
-    news: "M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5",
-    sliders: "M4 6h16 M4 12h16 M4 18h16 M8 4v4 M15 10v4 M10 16v4",
-    search: "M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15z M16 16l5 5",
-    bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4",
-    chevron: "m7 10 5 5 5-5",
-    plus: "M12 5v14 M5 12h14",
-    arrow: "M5 12h14 M13 6l6 6-6 6",
+  const paths: Record<string,string> = {
+    grid:"M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z",
+    chart:"M3 3v18h18 M7 14l4-4 4 3 6-8",list:"M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01",
+    scan:"M4 7V4h3 M17 4h3v3 M20 17v3h-3 M7 20H4v-3 M4 12h16",news:"M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5",
+    search:"M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15z M16 16l5 5",
+    settings:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M19 12a7 7 0 0 0-.2-1.6l1.3-1-1.5-2.6-1.6.6a7 7 0 0 0-2.7-1.6L14 4h-3l-.3 1.8A7 7 0 0 0 8 7.4l-1.6-.6L5 9.4l1.3 1A7 7 0 0 0 6 12c0 .6.1 1.1.2 1.6l-1.3 1 1.5 2.6 1.6-.6a7 7 0 0 0 2.7 1.6L11 20h3l.3-1.8a7 7 0 0 0 2.7-1.6l1.6.6 1.5-2.6-1.3-1c.1-.5.2-1 .2-1.6z",
+    plus:"M12 5v14 M5 12h14",x:"M18 6 6 18 M6 6l12 12",arrow:"M5 12h14 M13 6l6 6-6 6"
   };
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="icon" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-      <path d={paths[name] ?? paths.grid} />
-    </svg>
-  );
+  return <svg aria-hidden="true" viewBox="0 0 24 24" className="icon" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name] ?? paths.grid}/></svg>;
 }
-
-function LinkBadge({ color, label = "LINK" }: { color: LinkColor; label?: string }) {
-  return <span className={`link-badge link-${color}`} title={`Panels linked: ${color.toUpperCase()}`}>{label}<i /></span>;
+function Badge({ state }: { state:"missing"|"checking"|"connected"|"error" }) {
+  const label = state==="connected"?"FINNHUB CONNECTED":state==="checking"?"CONNECTING":state==="error"?"GATEWAY ERROR":"DATA NOT CONNECTED";
+  return <span className={`status-pill status-${state}`}><i/>{label}</span>;
 }
-
-function Stat({ label, value, detail, tone }: { label: string; value: string; detail: string; tone?: "up" | "down" }) {
-  return (
-    <div className="stat">
-      <div className="stat-label">{label}<span className="stat-dot" /></div>
-      <div className="stat-value mono">{value}</div>
-      <div className={`stat-detail ${tone === "up" ? "positive" : tone === "down" ? "negative" : ""}`}>{detail}</div>
-    </div>
-  );
+function SearchPanel({ gateway, onAdd }: { gateway:string; onAdd:(result:SymbolSearchResult)=>void }) {
+  const [query,setQuery]=useState(""); const [results,setResults]=useState<SymbolSearchResult[]>([]);
+  const [loading,setLoading]=useState(false); const [error,setError]=useState("");
+  async function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if(!query.trim()||!gateway) return; setLoading(true);setError("");
+    try { const data=await searchSymbols(gateway,query.trim());setResults(data.results.slice(0,12));if(!data.results.length)setError("No matching US symbols found."); }
+    catch(err){setError(err instanceof Error?err.message:"Symbol search failed.");} finally {setLoading(false);}
+  }
+  return <section className="panel search-panel">
+    <div className="panel-heading"><div><div className="eyebrow">FINNHUB SYMBOL LOOKUP</div><h2>Find a stock or ETF</h2></div><span className="link-badge">US LISTINGS</span></div>
+    <form className="symbol-search" onSubmit={submit}><Icon name="search"/><input value={query} onChange={e=>setQuery(e.target.value)} disabled={!gateway} placeholder="Search by ticker or company name…"/><button className="small-button primary" disabled={!gateway||loading||!query.trim()}>{loading?"SEARCHING":"SEARCH"}</button></form>
+    {!gateway&&<p className="search-help">Configure the market-data gateway to enable provider-backed search.</p>}
+    {error&&<p className="inline-error">{error}</p>}
+    {results.length>0&&<div className="search-results">{results.map(item=><button key={item.symbol} className="search-result" onClick={()=>{onAdd(item);setQuery("");setResults([]);}}><span><b>{item.displaySymbol||item.symbol}</b><small>{item.description}</small></span><span className="result-type">{item.type||"SECURITY"} <Icon name="plus"/></span></button>)}</div>}
+  </section>;
 }
-
-function Sparkline({ quote }: { quote: MarketQuote }) {
-  const points = quote.history;
-  const min = Math.min(...points);
-  const max = Math.max(...points);
-  const range = max - min || 1;
-  const path = points.map((value, index) => {
-    const x = (index / Math.max(points.length - 1, 1)) * 700;
-    const y = 132 - ((value - min) / range) * 112;
-    return `${index === 0 ? "M" : "L"} ${x.toFixed(2)} ${y.toFixed(2)}`;
-  }).join(" ");
-  const up = quote.change >= 0;
-  return (
-    <svg className="price-chart" viewBox="0 0 700 150" preserveAspectRatio="none" role="img" aria-label={`Illustrative simulated price trace for ${quote.symbol}`}>
-      <defs>
-        <linearGradient id="chart-fill" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stopColor={up ? "#25c99a" : "#f06470"} stopOpacity=".24" />
-          <stop offset="100%" stopColor={up ? "#25c99a" : "#f06470"} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      {[30, 65, 100, 135].map((y) => <line key={y} x1="0" x2="700" y1={y} y2={y} className="chart-grid" />)}
-      <path d={`${path} L 700 150 L 0 150 Z`} fill="url(#chart-fill)" />
-      <path d={path} fill="none" stroke={up ? "#26c99a" : "#f06470"} strokeWidth="2.4" vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
-}
-
-function Watchlist({ quotes, selected, onSelect }: {
-  quotes: Record<string, MarketQuote>;
-  selected: string;
-  onSelect: (symbol: string) => void;
+function Watchlist({ symbols, quotes, selected, onSelect, onRemove }: {
+  symbols:string[];quotes:Record<string,QuoteSnapshot>;selected:string;onSelect:(s:string)=>void;onRemove:(s:string)=>void;
 }) {
-  const [filter, setFilter] = useState("");
-  const filtered = defaultWatchlist.filter((symbol) => {
-    const quote = quotes[symbol];
-    return quote && (symbol.toLowerCase().includes(filter.toLowerCase()) || quote.name.toLowerCase().includes(filter.toLowerCase()));
-  });
-  return (
-    <section className="panel watch-panel">
-      <div className="panel-heading">
-        <div><div className="eyebrow">MARKET MONITOR</div><h2>Watchlist</h2></div>
-        <div className="heading-actions"><LinkBadge color="blue" /><button className="icon-button" aria-label="Watchlist add symbol" title="Symbol search arrives in Phase 2"><Icon name="plus" /></button></div>
-      </div>
-      <label className="searchbox">
-        <Icon name="search" />
-        <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Find a symbol…" aria-label="Filter watchlist" />
-        <kbd>/</kbd>
-      </label>
-      <div className="watch-header"><span>SYMBOL</span><span className="right">LAST / CHANGE</span></div>
-      <div className="watch-rows">
-        {filtered.map((symbol) => {
-          const quote = quotes[symbol];
-          const positive = quote.change >= 0;
-          return (
-            <button key={symbol} className={`watch-row ${selected === symbol ? "selected" : ""}`} onClick={() => onSelect(symbol)}>
-              <span className="symbol-cell"><b>{symbol}</b><small>{quote.name}</small></span>
-              <span className="watch-quote"><b className="mono">{fmtMoney(quote.last)}</b><small className={positive ? "positive" : "negative"}>{positive ? "+" : ""}{quote.changePercent.toFixed(2)}%</small></span>
-            </button>
-          );
-        })}
-        {filtered.length === 0 && <div className="empty-state">No symbols match that filter.</div>}
-      </div>
-      <div className="panel-foot"><span>{filtered.length} symbols</span><span className="demo-label">SIMULATED FEED</span></div>
-    </section>
-  );
+  const [filter,setFilter]=useState("");
+  const list=symbols.filter(s=>s.toLowerCase().includes(filter.toLowerCase())||(nameMap[s]||"").toLowerCase().includes(filter.toLowerCase()));
+  return <section className="panel watch-panel">
+    <div className="panel-heading"><div><div className="eyebrow">LINKED SYMBOLS</div><h2>Watchlist</h2></div><span className="link-badge">A · BLUE</span></div>
+    <label className="searchbox"><Icon name="search"/><input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Filter watchlist…"/></label>
+    <div className="watch-header"><span>SYMBOL</span><span className="right">LAST / CHANGE</span></div>
+    <div className="watch-rows">{list.map(symbol=>{
+      const quote=quotes[symbol]; const positive=(quote?.change??0)>=0;
+      return <div key={symbol} className={`watch-row ${selected===symbol?"selected":""}`}>
+        <button className="watch-select" onClick={()=>onSelect(symbol)}><span className="symbol-cell"><b>{symbol}</b><small>{nameMap[symbol]||"Listed security"}</small></span>
+          <span className="watch-quote"><b>{money(quote?.current)}</b><small className={quote?(positive?"positive":"negative"):"muted"}>{quote?`${quote.percentChange>=0?"+":""}${quote.percentChange.toFixed(2)}%`:"NO QUOTE"}</small></span>
+        </button><button className="remove-symbol" onClick={()=>onRemove(symbol)} title={`Remove ${symbol}`} aria-label={`Remove ${symbol}`}><Icon name="x"/></button>
+      </div>;
+    })}{!list.length&&<div className="empty-state">No matching symbols.</div>}</div>
+    <div className="panel-foot"><span>{symbols.length} symbols</span><span className="provider-label">PROVIDER SNAPSHOTS</span></div>
+  </section>;
 }
-
-function OrderTicket({ quote }: { quote: MarketQuote }) {
-  const [side, setSide] = useState<"BUY" | "SELL">("BUY");
-  const [orderType, setOrderType] = useState("LIMIT");
-  const [quantity, setQuantity] = useState("10");
-  const [limit, setLimit] = useState(quote.last.toFixed(2));
-  const [tif, setTif] = useState("DAY");
-  const qty = Number(quantity);
-  const price = Number(limit);
-  const canPreview = Number.isFinite(qty) && qty > 0 && Number.isFinite(price) && price > 0;
-  const estimated = canPreview ? qty * (orderType === "MARKET" ? quote.ask : price) : 0;
-  return (
-    <section className="panel order-panel">
-      <div className="panel-heading">
-        <div><div className="eyebrow">ORDER ENTRY</div><h2>Order ticket</h2></div>
-        <LinkBadge color="blue" />
-      </div>
-      <div className="ticket-symbol"><div><b>{quote.symbol}</b><small>{quote.name}</small></div><strong className="mono">{fmtMoney(quote.last)}</strong></div>
-      <div className="side-toggle">
-        <button className={side === "BUY" ? "buy active" : "buy"} onClick={() => setSide("BUY")}>BUY</button>
-        <button className={side === "SELL" ? "sell active" : "sell"} onClick={() => setSide("SELL")}>SELL</button>
-      </div>
-      <label className="field-label">ORDER TYPE</label>
-      <select className="control" value={orderType} onChange={(event) => setOrderType(event.target.value)}>
-        <option>LIMIT</option><option>MARKET</option><option>STOP</option><option>STOP-LIMIT</option><option>TRAILING STOP</option><option>MOC</option>
-      </select>
-      <div className="field-grid">
-        <label><span>QUANTITY</span><input className="control mono" inputMode="decimal" value={quantity} onChange={(event) => setQuantity(event.target.value)} /></label>
-        <label><span>TIME IN FORCE</span><select className="control" value={tif} onChange={(event) => setTif(event.target.value)}><option>DAY</option><option>GTC</option><option>IOC</option><option>FOK</option></select></label>
-      </div>
-      <label className="field-label">{orderType === "MARKET" ? "REFERENCE PRICE (ASK)" : "LIMIT / TRIGGER PRICE"}</label>
-      <input className="control mono" value={limit} onChange={(event) => setLimit(event.target.value)} />
-      <div className="estimate-box">
-        <div><span>Estimated order value</span><b className="mono">{fmtMoney(estimated)}</b></div>
-        <div><span>Estimated commission</span><b className="mono">$0.00*</b></div>
-        <div><span>Buying power impact</span><b className="mono">{fmtMoney(estimated)}</b></div>
-      </div>
-      <button className="submit-order" disabled={!canPreview || true} title="Order matching and submission are built in Phase 3">
-        {side} {quote.symbol} <span>PHASE 3</span>
-      </button>
-      <p className="micro-note">Order ticket preview only. No order is submitted or routed.</p>
-    </section>
-  );
+function CandleChart({candles,showSma,showEma}:{candles:Candle[];showSma:boolean;showEma:boolean}) {
+  const width=840,height=290,left=14,right=14,top=16,bottom=214,volBottom=270,plotWidth=width-left-right;
+  if(!candles.length)return <div className="chart-empty"><div className="chart-empty-mark"><Icon name="chart"/></div><b>Historical candles unavailable</b><span>Connect the Finnhub Worker and confirm that the account includes stock candle history.</span></div>;
+  const max=Math.max(...candles.map(c=>c.high));const min=Math.min(...candles.map(c=>c.low));const pad=Math.max((max-min)*.06,max*.001);
+  const high=max+pad,low=Math.max(0,min-pad),range=high-low||1,maxVol=Math.max(1,...candles.map(c=>c.volume));
+  const x=i=>left+(i+.5)*(plotWidth/candles.length);const y=p=>top+((high-p)/range)*(bottom-top);
+  const closes=candles.map(c=>c.close),sma=simpleMovingAverage(closes,20),ema=exponentialMovingAverage(closes,20);
+  const path=values=>values.map((v,i)=>v===null?"":`${i===0||values[i-1]===null?"M":"L"} ${x(i).toFixed(2)} ${y(v).toFixed(2)}`).filter(Boolean).join(" ");
+  return <svg className="candle-chart" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label="Finnhub historical candlestick chart">
+    {[0,1,2,3,4].map(i=>{const yy=top+i/4*(bottom-top);return <g key={i}><line x1={left} x2={width-right} y1={yy} y2={yy} className="chart-grid"/><text x={width-right} y={yy-4} textAnchor="end" className="chart-label">{(high-i/4*range).toFixed(2)}</text></g>})}
+    {candles.map((c,i)=>{const xx=x(i),cell=plotWidth/candles.length,w=Math.max(2,Math.min(11,cell*.62)),up=c.close>=c.open,yy=y(Math.max(c.open,c.close)),hh=Math.max(1.4,y(Math.min(c.open,c.close))-yy),vh=c.volume/maxVol*(volBottom-bottom-8);return <g key={c.time}><line x1={xx} x2={xx} y1={y(c.high)} y2={y(c.low)} stroke={up?"#26c99a":"#f06470"} strokeWidth="1.2"/><rect x={xx-w/2} y={yy} width={w} height={hh} fill={up?"#26c99a":"#f06470"} rx=".6"/><rect x={xx-w/2} y={volBottom-vh} width={w} height={vh} fill={up?"#26c99a":"#f06470"} opacity=".35"/></g>})}
+    {showSma&&<path d={path(sma)} fill="none" stroke="#e6bd67" strokeWidth="1.7" vectorEffect="non-scaling-stroke"/>}
+    {showEma&&<path d={path(ema)} fill="none" stroke="#71adff" strokeWidth="1.7" vectorEffect="non-scaling-stroke"/>}
+    <line x1={left} x2={width-right} y1={bottom+3} y2={bottom+3} className="volume-separator"/>
+    <text x={left} y={height-5} className="chart-label">VOLUME</text>
+    <text x={width-right} y={height-5} textAnchor="end" className="chart-label">{new Date(candles[candles.length-1].time*1000).toLocaleDateString()}</text>
+  </svg>;
 }
-
-function DepthPanel({ quote }: { quote: MarketQuote }) {
-  const step = Math.max(0.01, quote.last * 0.0002);
-  const rows = [3, 2, 1, 0, -1, -2, -3];
-  return (
-    <section className="panel depth-panel">
-      <div className="panel-heading"><div><div className="eyebrow">ORDER FLOW <LinkBadge color="blue" /></div><h2>Depth of market</h2></div><span className="muted tiny">SIMULATED</span></div>
-      <div className="depth-head"><span>BID SIZE</span><span>PRICE</span><span>ASK SIZE</span></div>
-      {rows.map((offset, index) => {
-        const price = quote.last + offset * step;
-        const bid = index < 4 ? Math.floor(25 + Math.abs(Math.sin(index * 1.7)) * 190) : 0;
-        const ask = index > 2 ? Math.floor(30 + Math.abs(Math.cos(index * 1.3)) * 170) : 0;
-        return (
-          <div className={`depth-row ${offset === 0 ? "mid" : ""}`} key={offset}>
-            <span className="depth-bar bid"><i style={{ width: `${bid / 2.2}%` }} />{bid || "—"}</span>
-            <b className="mono">{price.toFixed(2)}</b>
-            <span className="depth-bar ask"><i style={{ width: `${ask / 2.2}%` }} />{ask || "—"}</span>
-          </div>
-        );
-      })}
-      <div className="depth-foot"><span>Spread <b className="mono">{fmtMoney(quote.ask - quote.bid)}</b></span><span>Mid <b className="mono">{fmtMoney((quote.ask + quote.bid) / 2)}</b></span></div>
-    </section>
-  );
+function ChartPanel({symbol,quote,candles,candleState,candleError,resolution,onResolution,refreshing}:{symbol:string;quote?:QuoteSnapshot;candles:Candle[];candleState:"idle"|"loading"|"ready"|"error";candleError:string;resolution:string;onResolution:(v:string)=>void;refreshing:boolean}) {
+  const [smaOn,setSmaOn]=useState(false);const [emaOn,setEmaOn]=useState(false);
+  const rsi=useMemo(()=>relativeStrengthIndex(candles.map(c=>c.close)),[candles]);
+  return <section className="panel chart-panel">
+    <div className="panel-heading chart-heading"><div><div className="eyebrow">LINKED MARKET CHART <span className="link-badge">A</span></div><div className="chart-title"><h2>{symbol}</h2><span>{nameMap[symbol]||"Selected security"}</span></div></div>
+      <div className="chart-price"><b>{money(quote?.current)}</b><span className={quote?(quote.change>=0?"positive":"negative"):"muted"}>{quote?`${quote.change>=0?"+":"−"}${money(Math.abs(quote.change))} · ${quote.percentChange.toFixed(2)}%`:"Waiting for provider quote"}</span></div></div>
+    <div className="chart-toolbar"><div className="segmented">{resolutions.map(r=><button key={r.v} className={resolution===r.v?"active":""} onClick={()=>onResolution(r.v)}>{r.l}</button>)}</div>
+      <div className="segmented"><button className={smaOn?"active":""} onClick={()=>setSmaOn(v=>!v)}>SMA 20</button><button className={emaOn?"active":""} onClick={()=>setEmaOn(v=>!v)}>EMA 20</button></div></div>
+    <div className="chart-status"><i className={candleState==="ready"?"good-dot":"warning-dot"}/>{candleState==="loading"?"LOADING PROVIDER HISTORY":candleState==="ready"?"FINNHUB HISTORICAL OHLCV":candleState==="error"?"HISTORY UNAVAILABLE":"NO HISTORICAL DATA"}{refreshing&&<span className="refreshing">QUOTE REFRESHING</span>}</div>
+    {candleState==="error"&&<div className="chart-message">{candleError}</div>}
+    <div className="chart-wrap"><CandleChart candles={candles} showSma={smaOn} showEma={emaOn}/></div>
+    <div className="chart-legend"><span><i className="legend-up"/>UP</span><span><i className="legend-down"/>DOWN</span>{smaOn&&<span><i className="legend-sma"/>SMA 20</span>}{emaOn&&<span><i className="legend-ema"/>EMA 20</span>}<span>RSI 14 <b>{rsi===null?"—":rsi.toFixed(1)}</b></span></div>
+  </section>;
 }
-
-function Workspace({ quotes, selected, onSelect }: { quotes: Record<string, MarketQuote>; selected: string; onSelect: (symbol: string) => void }) {
-  const [timeframe, setTimeframe] = useState("5M");
-  const quote = quotes[selected];
-  const positive = quote.change >= 0;
-  const chartValues = useMemo(() => quote.history.slice(-({ "1M": 28, "5M": 48, "15M": 64, "1H": 80, "1D": 100 }[timeframe] ?? 48)), [quote.history, timeframe]);
-  const chartQuote = { ...quote, history: chartValues };
-  return (
-    <div className="workspace-grid">
-      <Watchlist quotes={quotes} selected={selected} onSelect={onSelect} />
-      <div className="center-column">
-        <section className="panel chart-panel">
-          <div className="panel-heading chart-heading">
-            <div><div className="eyebrow">LINKED CHART <LinkBadge color="blue" label="A" /></div><div className="chart-title"><h2>{selected}</h2><span>{quote.name}</span></div></div>
-            <div className="chart-price"><b className="mono">{fmtMoney(quote.last)}</b><span className={positive ? "positive" : "negative"}>{signedMoney(quote.change)} ({quote.changePercent.toFixed(2)}%)</span></div>
-          </div>
-          <div className="chart-toolbar">
-            <div className="segmented">
-              {["1M", "5M", "15M", "1H", "1D"].map((frame) => <button key={frame} className={timeframe === frame ? "active" : ""} onClick={() => setTimeframe(frame)}>{frame}</button>)}
-            </div>
-            <div className="segmented">
-              {["LINE", "CANDLE", "OHLC"].map((type) => <button key={type} className={type === "LINE" ? "active" : ""} disabled={type !== "LINE"} title={type === "LINE" ? "Available in Phase 1" : "Candlestick and OHLC chart modes arrive in Phase 2"}>{type}</button>)}
-            </div>
-          </div>
-          <div className="chart-wrap"><Sparkline quote={chartQuote} /><div className="chart-watermark">SIMULATED TRACE · LINE VIEW</div></div>
-          <div className="chart-axis"><span>SIMULATED SESSION</span><span>{fmtMoney(quote.dayLow)} LOW</span><span>{fmtMoney(quote.dayHigh)} HIGH</span></div>
-          <div className="indicator-row"><span className="indicator">SMA <b>OFF</b></span><span className="indicator">EMA <b>OFF</b></span><span className="indicator">VWAP <b>OFF</b></span><span className="indicator">BOLLINGER <b>OFF</b></span><span className="indicator">RSI <b>PHASE 4</b></span></div>
-        </section>
-        <DepthPanel quote={quote} />
-      </div>
-      <OrderTicket key={selected} quote={quote} />
-    </div>
-  );
+function QuoteDetails({quote}:{quote?:QuoteSnapshot}) {
+  const metrics=[["OPEN",money(quote?.open)],["DAY HIGH",money(quote?.high)],["DAY LOW",money(quote?.low)],["PREVIOUS CLOSE",money(quote?.previousClose)]];
+  return <section className="panel quote-panel"><div className="panel-heading"><div><div className="eyebrow">PROVIDER SNAPSHOT</div><h2>Quote details</h2></div><span className="muted tiny">FINNHUB REST</span></div>
+    <div className="metrics-grid">{metrics.map(([label,value])=><div className="metric" key={label}><span>{label}</span><b>{value}</b></div>)}</div>
+    <div className="quote-timestamp"><span>PROVIDER TIMESTAMP</span><b>{quote?timeText(quote.timestamp):"—"}</b></div>
+    <p className="micro-note">The quote snapshot endpoint does not supply bid/ask depth or consolidated time-and-sales. Those values are not fabricated.</p>
+  </section>;
+}
+function GatewayDialog({value,onClose,onSave}:{value:string;onClose:()=>void;onSave:(v:string)=>void}) {
+  const [draft,setDraft]=useState(value);const [error,setError]=useState("");
+  function submit(event:FormEvent<HTMLFormElement>){event.preventDefault();try{onSave(normalizeGateway(draft));}catch(err){setError(err instanceof Error?err.message:"Invalid Worker URL.");}}
+  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><form className="gateway-dialog" onSubmit={submit}>
+    <div className="panel-heading"><div><div className="eyebrow">CONNECTION SETTINGS</div><h2>Market-data gateway</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><Icon name="x"/></button></div>
+    <p>Enter your Cloudflare Worker HTTPS URL. The Finnhub API key belongs in the Worker secret store, not in this browser app.</p>
+    <label className="field-label" htmlFor="gateway-url">WORKER URL</label><input id="gateway-url" className="control" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="https://stock-checker-market-api.example.workers.dev" autoFocus/>
+    {error&&<p className="inline-error">{error}</p>}<div className="dialog-actions"><button type="button" className="small-button" onClick={onClose}>CANCEL</button><button className="small-button primary">SAVE GATEWAY</button></div>
+    <div className="dialog-note">Deployment instructions: worker/README.md</div>
+  </form></div>;
 }
 
 function App() {
-  const quotes = useMarketEngine();
-  const [selected, setSelected] = useState("AAPL");
-  const [activeNav, setActiveNav] = useState("Workspace");
-  const quote = quotes[selected] ?? quotes.AAPL;
-  const navItems = [
-    { group: "WORKSPACE", items: [{ label: "Workspace", icon: "grid" }, { label: "Watchlists", icon: "list" }, { label: "Charts", icon: "chart" }] },
-    { group: "MARKETS", items: [{ label: "Scanner", icon: "scan" }, { label: "News & Tape", icon: "news" }] },
-    { group: "ACCOUNT", items: [{ label: "Portfolio", icon: "briefcase" }, { label: "Risk Navigator", icon: "sliders" }] },
-  ];
-  const ribbon = useMemo(() => [
-    { label: "NET LIQUIDATION", value: "$100,000.00", detail: "SIMULATED ACCOUNT" },
-    { label: "DAY P&L", value: "$0.00", detail: "0.00%", tone: "up" as const },
-    { label: "BUYING POWER", value: "$100,000.00", detail: "CASH-ONLY DEMO" },
-    { label: "EXCESS LIQUIDITY", value: "$100,000.00", detail: "NO MARGIN ENABLED" },
-  ], []);
-  return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark"><span /></div>
-          <div><div className="brand-name">STOCK<span>CHECKER</span></div><div className="brand-caption">MARKET WORKSTATION <b>v0.1</b></div></div>
-        </div>
-        <div className="topbar-center"><span className="data-pulse" /> DEMO MARKET FEED <span className="top-divider" /> SIMULATED TICKS · 500MS</div>
-        <div className="topbar-actions"><span className="market-status"><i /> SIMULATED SESSION</span><button className="icon-button" aria-label="Notifications"><Icon name="bell" /></button><div className="avatar">SC</div></div>
-      </header>
+  const [gateway,setGateway]=useState(getSavedGateway);const [dialog,setDialog]=useState(false);
+  const [watchlist,setWatchlist]=useState(loadWatchlist);const [selected,setSelected]=useState("AAPL");
+  const [quotes,setQuotes]=useState<Record<string,QuoteSnapshot>>({});
+  const [connection,setConnection]=useState<"missing"|"checking"|"connected"|"error">("missing");
+  const [connectionError,setConnectionError]=useState("");const [lastRefresh,setLastRefresh]=useState(0);const [refreshing,setRefreshing]=useState(false);
+  const [resolution,setResolution]=useState("D");const [candles,setCandles]=useState<Candle[]>([]);
+  const [candleState,setCandleState]=useState<"idle"|"loading"|"ready"|"error">("idle");const [candleError,setCandleError]=useState("");
+  const [activeNav,setActiveNav]=useState("Workspace");const [searching,setSearching]=useState(false);
+  const symbolKey=watchlist.join(",");
+  useEffect(()=>saveWatchlist(watchlist),[watchlist]);
 
-      <div className="account-ribbon">
-        {ribbon.map((item) => <Stat key={item.label} label={item.label} value={item.value} detail={item.detail} tone={item.tone} />)}
-        <div className="ribbon-market"><span className="live-dot" /><div><b>NYSE / NASDAQ</b><small>SESSION STATUS UNVERIFIED</small></div></div>
-      </div>
+  useEffect(()=>{
+    if(!gateway){setConnection("missing");setConnectionError("");setQuotes({});return;}
+    const controller=new AbortController();let active=true;
+    async function refresh(){
+      if(!active)return;setRefreshing(true);
+      try{
+        const health=await getHealth(gateway,controller.signal);
+        if(!health.configured)throw new MarketApiError("Finnhub token is not configured in the Worker.");
+        const response=await getQuotes(gateway,watchlist,controller.signal);
+        if(!active)return;
+        setQuotes(current=>({...current,...Object.fromEntries(response.results.map(q=>[q.symbol,q]))}));
+        setLastRefresh(Date.now());setConnection(response.results.length?"connected":"error");
+        setConnectionError(response.errors[0]?.error??(response.results.length?"":"No quote data returned."));
+      }catch(err){
+        if(!active||(err instanceof DOMException&&err.name==="AbortError"))return;
+        setConnection("error");setConnectionError(err instanceof Error?err.message:"Market-data connection failed.");
+      }finally{if(active)setRefreshing(false);}
+    }
+    void refresh();const timer=window.setInterval(()=>void refresh(),30_000);
+    return()=>{active=false;controller.abort();window.clearInterval(timer);};
+  // Quote state is output-only and intentionally excluded to avoid recreating the polling timer.
+  },[gateway,symbolKey]);
 
-      <div className="body-layout">
-        <aside className="sidebar">
-          <div className="sidebar-label">TRADING DESK</div>
-          {navItems.map((section) => <div className="nav-group" key={section.group}>
-            <div className="nav-group-label">{section.group}</div>
-            {section.items.map((item) => <button key={item.label} onClick={() => setActiveNav(item.label)} className={activeNav === item.label ? "nav-item active" : "nav-item"}><Icon name={item.icon} /><span>{item.label}</span>{item.label === "Workspace" && <i className="nav-current" />}</button>)}
-          </div>)}
-          <div className="sidebar-bottom"><div className="secure-icon">✓</div><div><b>PAPER ENVIRONMENT</b><small>No broker connected</small></div></div>
-        </aside>
+  useEffect(()=>{
+    if(!gateway){setCandles([]);setCandleState("idle");setCandleError("");return;}
+    const controller=new AbortController();setCandleState("loading");setCandleError("");
+    const now=Math.floor(Date.now()/1000);
+    const ranges:Record<string,number>={"1":2*86400,"5":7*86400,"15":14*86400,"60":30*86400,D:365*86400,W:5*365*86400};
+    void getCandles(gateway,selected,resolution,now-ranges[resolution],now,controller.signal)
+      .then(result=>{setCandles(result.candles);setCandleState(result.candles.length?"ready":"error");if(!result.candles.length)setCandleError("Finnhub returned no candles for this symbol and interval.");})
+      .catch(err=>{if(err instanceof DOMException&&err.name==="AbortError")return;setCandles([]);setCandleState("error");setCandleError(err instanceof Error?err.message:"Historical data request failed.");});
+    return()=>controller.abort();
+  },[gateway,selected,resolution]);
 
-        <main className="main-content">
-          <div className="page-heading"><div><div className="eyebrow">MARKET OVERVIEW / {activeNav.toUpperCase()}</div><h1>{activeNav === "Workspace" ? "Trading workspace" : activeNav}</h1><p>{activeNav === "Workspace" ? "A unified market workspace. Linked panels follow the active symbol." : "This module is reserved for its dedicated implementation phase."}</p></div><div className="heading-right"><span className="sample-pill"><i /> SAMPLE DATA ONLY</span><span className="updated-at">UPDATED {new Date(quote.updatedAt).toLocaleTimeString()}</span></div></div>
-          {activeNav === "Workspace" ? <Workspace quotes={quotes} selected={selected} onSelect={setSelected} /> :
-            <section className="panel phase-placeholder"><div className="placeholder-icon"><Icon name="grid" /></div><div className="eyebrow">MODULE ROADMAP</div><h2>{activeNav} is a dedicated build phase</h2><p>We are keeping the workspace modular so each feature gets its own implementation and verification pass. Your watchlist and simulated market engine are already running behind the scenes.</p><button className="back-button" onClick={() => setActiveNav("Workspace")}>Return to workspace <Icon name="arrow" /></button></section>}
-        </main>
-      </div>
-      <footer className="statusbar"><span><i className="status-green" /> ENGINE RUNNING</span><span>DATA SOURCE: SYNTHETIC / NOT EXCHANGE DATA</span><span>LINK GROUP <b className="mono">A · BLUE</b></span><span>STOCK CHECKER BUILD 0.1.0</span></footer>
+  function setGatewayUrl(value:string){saveGateway(value);setGateway(value);setQuotes({});setDialog(false);}
+  function addSymbol(result:SymbolSearchResult){const symbol=result.symbol.toUpperCase();setWatchlist(current=>current.includes(symbol)?current:[...current,symbol].slice(0,50));setSelected(symbol);setSearching(false);setActiveNav("Workspace");}
+  function removeSymbol(symbol:string){setWatchlist(current=>{const next=current.filter(item=>item!==symbol);if(symbol===selected&&next.length)setSelected(next[0]);return next;});}
+  const quote=quotes[selected];const quoteAge=quote?Math.max(0,Math.floor(Date.now()/1000)-quote.timestamp):null;
+  const nav=[{group:"WORKSPACE",items:[["Workspace","grid"],["Watchlists","list"],["Charts","chart"]]},{group:"DISCOVERY",items:[["Scanner","scan"],["News & Tape","news"]]}];
+  return <div className="app-shell">
+    <header className="topbar">
+      <div className="brand"><div className="brand-mark"><span/></div><div><div className="brand-name">STOCK<span>CHECKER</span></div><div className="brand-caption">MARKET RESEARCH WORKSTATION <b>v0.2</b></div></div></div>
+      <div className="topbar-center"><span className={connection==="connected"?"data-pulse connected":"data-pulse"}/> MARKET DATA <span className="top-divider"/> SNAPSHOT REFRESH · 30 SEC</div>
+      <div className="topbar-actions"><Badge state={connection}/><button className="icon-button" onClick={()=>setDialog(true)} aria-label="Market-data settings"><Icon name="settings"/></button><div className="avatar">SC</div></div>
+    </header>
+    <div className="market-ribbon">
+      <div><span className="ribbon-label">ACTIVE SYMBOL</span><b className="ribbon-value">{selected}</b></div>
+      <div><span className="ribbon-label">LAST PRICE</span><b className="ribbon-value">{money(quote?.current)}</b></div>
+      <div><span className="ribbon-label">NET CHANGE</span><b className={`ribbon-value ${quote?(quote.change>=0?"positive":"negative"):""}`}>{quote?`${quote.change>=0?"+":"−"}${money(Math.abs(quote.change))} · ${quote.percentChange.toFixed(2)}%`:"—"}</b></div>
+      <div><span className="ribbon-label">QUOTE TIMESTAMP</span><b className="ribbon-value">{quote?timeText(quote.timestamp):"—"}</b></div>
+      <div className="ribbon-right"><i className="source-dot"/><div><b>{connection==="connected"?"FINNHUB SNAPSHOT":"PROVIDER UNAVAILABLE"}</b><small>{lastRefresh?`Last refresh ${new Date(lastRefresh).toLocaleTimeString()}`:"No provider response yet"}</small></div></div>
     </div>
-  );
+    <div className="body-layout">
+      <aside className="sidebar"><div className="sidebar-label">RESEARCH DESK</div>
+        {nav.map(section=><div className="nav-group" key={section.group}><div className="nav-group-label">{section.group}</div>{section.items.map(([label,icon])=><button key={label} className={activeNav===label?"nav-item active":"nav-item"} onClick={()=>setActiveNav(label)}><Icon name={icon}/><span>{label}</span>{activeNav===label&&<i className="nav-current"/>}</button>)}</div>)}
+        <div className="sidebar-bottom"><div className="secure-icon">✓</div><div><b>READ-ONLY WORKSPACE</b><small>No order routing enabled</small></div></div>
+      </aside>
+      <main className="main-content">
+        <div className="page-heading"><div><div className="eyebrow">MARKETS / {activeNav.toUpperCase()}</div><h1>{activeNav==="Workspace"?"Market workspace":activeNav}</h1><p>Provider-backed market information. No trading or account simulation on this page.</p></div><div className="heading-right"><Badge state={connection}/><button className="small-button" onClick={()=>setDialog(true)}><Icon name="settings"/> DATA SETTINGS</button></div></div>
+        {connectionError&&<div className="connection-warning"><b>MARKET DATA NOTICE</b><span>{connectionError}</span></div>}
+        {["Workspace","Watchlists","Charts"].includes(activeNav)?<>
+          {searching&&<SearchPanel gateway={gateway} onAdd={addSymbol}/>}
+          <div className="workspace-grid">
+            <div className="left-column"><Watchlist symbols={watchlist} quotes={quotes} selected={selected} onSelect={setSelected} onRemove={removeSymbol}/><button className="add-symbol-button" onClick={()=>setSearching(v=>!v)}><Icon name="plus"/> FIND SYMBOL</button></div>
+            <div className="center-column"><ChartPanel symbol={selected} quote={quote} candles={candles} candleState={candleState} candleError={candleError} resolution={resolution} onResolution={setResolution} refreshing={refreshing}/><QuoteDetails quote={quote}/></div>
+            <div className="right-column">
+              <section className="panel data-status-panel"><div className="panel-heading"><div><div className="eyebrow">DATA CONNECTION</div><h2>Feed status</h2></div><Badge state={connection}/></div>
+                <div className="connection-row"><span>Provider</span><b>Finnhub</b></div><div className="connection-row"><span>Gateway</span><b>{gateway?new URL(gateway).host:"Not configured"}</b></div><div className="connection-row"><span>Quote refresh</span><b>30 seconds</b></div><div className="connection-row"><span>Last request</span><b>{lastRefresh?new Date(lastRefresh).toLocaleTimeString():"—"}</b></div>
+                <button className="small-button full" onClick={()=>setDialog(true)}>CONFIGURE CONNECTION</button><p className="micro-note">Snapshots refresh every 30 seconds. This is polling, not a WebSocket stream.</p>
+              </section>
+              <section className="panel market-notes"><div className="eyebrow">DATA INTEGRITY</div><h2>What this feed shows</h2><p>Last price, net change, session high/low, open and previous close from the provider.</p><p>Bid/ask, Level 2 depth, options analytics and consolidated time & sales are not inferred or invented.</p></section>
+              <section className="panel research-actions"><div className="eyebrow">SYMBOL DISCOVERY</div><h2>Explore securities</h2><p>Search Finnhub's supported US symbols by ticker or company name.</p><button className="small-button primary full" onClick={()=>setSearching(v=>!v)}><Icon name="search"/> SEARCH SYMBOLS</button></section>
+            </div>
+          </div>
+        </>:<section className="panel phase-placeholder"><div className="placeholder-icon"><Icon name="grid"/></div><div className="eyebrow">ROADMAP MODULE</div><h2>{activeNav} is a later phase</h2><p>This module will be connected when its underlying provider data is available. Nothing here is populated with fabricated market information.</p><button className="back-button" onClick={()=>setActiveNav("Workspace")}>Return to workspace <Icon name="arrow"/></button></section>}
+      </main>
+    </div>
+    <footer className="statusbar"><span><i className={connection==="connected"?"status-green":"status-amber"}/>{connection==="connected"?"PROVIDER CONNECTED":"NO VERIFIED MARKET FEED"}</span><span>DATA: FINNHUB VIA SERVER-SIDE WORKER</span><span>QUOTE AGE <b>{quoteAge===null?"—":`${quoteAge}s`}</b></span><span>STOCK CHECKER BUILD 0.2.0</span></footer>
+    {dialog&&<GatewayDialog value={gateway} onClose={()=>setDialog(false)} onSave={setGatewayUrl}/>}
+  </div>;
 }
-
 export default App;
