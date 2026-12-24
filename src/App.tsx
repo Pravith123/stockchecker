@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { loadWatchlist, saveWatchlist } from "./data/watchlist";
+import { loadNamedWatchlists, loadActiveWatchlistId, saveNamedWatchlists, saveActiveWatchlistId, loadWatchlist, saveWatchlist, type SavedWatchlist } from "./data/watchlist";
 import { exponentialMovingAverage, relativeStrengthIndex, simpleMovingAverage } from "./lib/indicators";
-import { getAlpacaCandles, getCandles, getHealth, getQuotes, getSavedAlpacaCredentials, getSavedApiKey, getSavedChartProvider, getSavedConnectionMode, getSavedGateway, normalizeGateway, saveAlpacaCredentials, saveApiKey, saveChartProvider, saveConnectionMode, saveGateway, searchSymbols, type ChartProvider } from "./services/marketApi";
-import type { Candle, QuoteSnapshot, SymbolSearchResult } from "./types";
+import { getAlpacaCandles, getCandles, getCompanyNews, getHealth, getMarketNews, getQuotes, getSavedAlpacaCredentials, getSavedApiKey, getSavedChartProvider, getSavedConnectionMode, getSavedGateway, normalizeGateway, saveAlpacaCredentials, saveApiKey, saveChartProvider, saveConnectionMode, saveGateway, searchSymbols, type ChartProvider } from "./services/marketApi";
+import type { Candle, MarketNewsItem, QuoteSnapshot, SymbolSearchResult } from "./types";
 
 const money = (value?: number) => typeof value === "number" && Number.isFinite(value)
   ? value.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—";
 const timeText = (timestamp: number) => timestamp > 0 ? new Date(timestamp * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—";
 const nameMap: Record<string, string> = { AAPL:"Apple Inc.",NVDA:"NVIDIA Corp.",MSFT:"Microsoft Corp.",AMZN:"Amazon.com Inc.",GOOGL:"Alphabet Inc.",META:"Meta Platforms Inc.",TSLA:"Tesla Inc.",SPY:"SPDR S&P 500 ETF" };
 const resolutions = [{v:"1",l:"1m"},{v:"5",l:"5m"},{v:"15",l:"15m"},{v:"60",l:"1H"},{v:"D",l:"1D"},{v:"W",l:"1W"}];
+const calendarDate = (date:Date) => date.toISOString().slice(0,10);
+const timeAgo = (timestamp:number) => { const seconds=Math.max(0,Math.floor(Date.now()/1000)-timestamp); return seconds<60?seconds+"s ago":seconds<3600?Math.floor(seconds/60)+"m ago":seconds<86400?Math.floor(seconds/3600)+"h ago":new Date(timestamp*1000).toLocaleDateString(); };
 
 function Icon({ name }: { name: string }) {
   const paths: Record<string,string> = {
@@ -102,6 +104,93 @@ function QuoteDetails({quote}:{quote?:QuoteSnapshot}) {
     <p className="micro-note">The quote snapshot endpoint does not supply bid/ask depth or consolidated time-and-sales. Those values are not fabricated.</p>
   </section>;
 }
+
+function WatchlistsPage({lists,activeListId,quotes,selected,onSwitch,onCreate,onRename,onDelete,onSelect,onRemove}:{lists:SavedWatchlist[];activeListId:string;quotes:Record<string,QuoteSnapshot>;selected:string;onSwitch:(id:string)=>void;onCreate:(name:string)=>void;onRename:(id:string,name:string)=>void;onDelete:(id:string)=>void;onSelect:(symbol:string)=>void;onRemove:(symbol:string)=>void}) {
+  const active=lists.find(list=>list.id===activeListId)??lists[0];
+  const [newName,setNewName]=useState("");const [renameDraft,setRenameDraft]=useState(active?.name??"");
+  const [filter,setFilter]=useState("");
+  useEffect(()=>setRenameDraft(active?.name??""),[active?.id,active?.name]);
+  const rows=(active?.symbols??[]).filter(symbol=>symbol.toLowerCase().includes(filter.toLowerCase()));
+  const changes=rows.map(symbol=>quotes[symbol]?.percentChange).filter((value):value is number=>typeof value==="number"&&Number.isFinite(value));
+  const mean=changes.length?changes.reduce((sum,value)=>sum+value,0)/changes.length:null;
+  return <div className="watchlists-page">
+    <section className="panel watchlist-manager-panel">
+      <div className="panel-heading"><div><div className="eyebrow">PERSONAL RESEARCH GROUPS</div><h2>Saved watchlists</h2></div><span className="link-badge">{lists.length} LIST{lists.length===1?"":"S"}</span></div>
+      <div className="saved-list-grid">{lists.map(list=><button key={list.id} className={list.id===activeListId?"saved-list-card active":"saved-list-card"} onClick={()=>onSwitch(list.id)}><span className="saved-list-icon"><Icon name="list"/></span><b>{list.name}</b><small>{list.symbols.length} symbols</small><i>{list.id===activeListId?"ACTIVE":"OPEN LIST"}</i></button>)}</div>
+      <form className="create-list-form" onSubmit={event=>{event.preventDefault();if(newName.trim()){onCreate(newName.trim());setNewName("");}}}>
+        <input className="control" value={newName} maxLength={32} onChange={event=>setNewName(event.target.value)} placeholder="Name a new watchlist…"/>
+        <button className="small-button primary" disabled={!newName.trim()||lists.length>=20}><Icon name="plus"/> CREATE LIST</button>
+      </form>
+    </section>
+    {active&&<section className="panel watchlist-detail-panel">
+      <div className="panel-heading"><div><div className="eyebrow">ACTIVE WATCHLIST</div><h2>{active.name}</h2></div><span className="link-badge">{active.symbols.length} SYMBOLS</span></div>
+      <div className="watchlist-edit-row">
+        <form className="rename-list-form" onSubmit={event=>{event.preventDefault();if(renameDraft.trim())onRename(active.id,renameDraft.trim());}}><input className="control" value={renameDraft} maxLength={32} onChange={event=>setRenameDraft(event.target.value)}/><button className="small-button" disabled={!renameDraft.trim()||renameDraft.trim()===active.name}>RENAME</button></form>
+        <button className="small-button danger" disabled={lists.length<=1} onClick={()=>onDelete(active.id)}>DELETE LIST</button>
+      </div>
+      <div className="watchlist-summary"><div><span>SYMBOLS</span><b>{active.symbols.length}</b></div><div><span>QUOTED</span><b>{active.symbols.filter(symbol=>quotes[symbol]).length}</b></div><div><span>MEAN CHANGE</span><b className={mean===null?"muted":mean>=0?"positive":"negative"}>{mean===null?"—":mean.toFixed(2)+"%"}</b></div></div>
+      <label className="searchbox watchlist-filter"><Icon name="search"/><input value={filter} onChange={event=>setFilter(event.target.value)} placeholder="Filter this list…"/></label>
+      <div className="data-table-wrap"><table className="data-table"><thead><tr><th>SYMBOL</th><th>LAST</th><th>CHANGE</th><th>DAY HIGH</th><th>DAY LOW</th><th/></tr></thead><tbody>
+        {rows.map(symbol=>{const quote=quotes[symbol];return <tr key={symbol} className={selected===symbol?"row-selected":""}><td><button className="table-symbol" onClick={()=>onSelect(symbol)}><b>{symbol}</b><small>{nameMap[symbol]??"Listed security"}</small></button></td><td className="mono">{money(quote?.current)}</td><td className={quote?(quote.change>=0?"positive":"negative"):"muted"}>{quote?(quote.percentChange>=0?"+":"")+quote.percentChange.toFixed(2)+"%":"—"}</td><td className="mono">{money(quote?.high)}</td><td className="mono">{money(quote?.low)}</td><td><button className="remove-symbol" aria-label={"Remove "+symbol} onClick={()=>onRemove(symbol)}><Icon name="x"/></button></td></tr>})}
+        {!rows.length&&<tr><td colSpan={6} className="table-empty">{active.symbols.length?"No symbols match this filter.":"This list is empty. Use Find Symbol to add securities."}</td></tr>}
+      </tbody></table></div>
+      <p className="micro-note">Watchlists are saved only in this browser. Quotes are provider snapshots, not a streaming feed.</p>
+    </section>}
+  </div>;
+}
+function ScannerPage({symbols,quotes,selected,onSelect}:{symbols:string[];quotes:Record<string,QuoteSnapshot>;selected:string;onSelect:(symbol:string)=>void}) {
+  const [query,setQuery]=useState("");const [direction,setDirection]=useState("all");const [minimum,setMinimum]=useState("0");const [sort,setSort]=useState("change");
+  const rows=useMemo(()=>symbols.map(symbol=>({symbol,quote:quotes[symbol]})).filter(row=>{
+    if(!row.quote)return false;
+    if(query&&!row.symbol.toLowerCase().includes(query.toLowerCase()))return false;
+    if(direction==="up"&&row.quote.percentChange<=0)return false;
+    if(direction==="down"&&row.quote.percentChange>=0)return false;
+    return Math.abs(row.quote.percentChange)>=Number(minimum);
+  }).sort((a,b)=>sort==="price"?(b.quote!.current-a.quote!.current):sort==="symbol"?a.symbol.localeCompare(b.symbol):b.quote!.percentChange-a.quote!.percentChange),[symbols,quotes,query,direction,minimum,sort]);
+  const quoted=symbols.filter(symbol=>quotes[symbol]).length;
+  return <div className="scanner-page">
+    <section className="panel scanner-intro"><div className="panel-heading"><div><div className="eyebrow">LOCAL QUOTE FILTER</div><h2>Watchlist scanner</h2></div><span className="link-badge">READ ONLY</span></div><p>Screen the symbols in your active watchlist using their latest Finnhub quote snapshots. This is not a whole-market scan and does not generate trading signals.</p>
+      <div className="scanner-stats"><div><span>LISTED</span><b>{symbols.length}</b></div><div><span>WITH QUOTES</span><b>{quoted}</b></div><div><span>UP</span><b className="positive">{symbols.filter(symbol=>(quotes[symbol]?.percentChange??0)>0).length}</b></div><div><span>DOWN</span><b className="negative">{symbols.filter(symbol=>(quotes[symbol]?.percentChange??0)<0).length}</b></div></div>
+    </section>
+    <section className="panel scanner-table-panel">
+      <div className="scanner-filters"><label className="searchbox"><Icon name="search"/><input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Filter ticker…"/></label>
+        <select className="control scanner-select" value={direction} onChange={event=>setDirection(event.target.value)}><option value="all">All directions</option><option value="up">Positive change</option><option value="down">Negative change</option></select>
+        <select className="control scanner-select" value={minimum} onChange={event=>setMinimum(event.target.value)}><option value="0">Any move</option><option value="1">At least 1%</option><option value="2">At least 2%</option><option value="5">At least 5%</option></select>
+        <select className="control scanner-select" value={sort} onChange={event=>setSort(event.target.value)}><option value="change">Sort by change</option><option value="price">Sort by price</option><option value="symbol">Sort by symbol</option></select></div>
+      <div className="data-table-wrap"><table className="data-table scanner-table"><thead><tr><th>SYMBOL</th><th>LAST</th><th>CHANGE</th><th>OPEN</th><th>HIGH</th><th>LOW</th><th>QUOTE TIME</th></tr></thead><tbody>
+      {rows.map(({symbol,quote})=><tr key={symbol} className={selected===symbol?"row-selected":""}><td><button className="table-symbol" onClick={()=>onSelect(symbol)}><b>{symbol}</b><small>{nameMap[symbol]??"Listed security"}</small></button></td><td className="mono">{money(quote?.current)}</td><td className={quote&&quote.percentChange>=0?"positive":"negative"}>{quote?(quote.percentChange>=0?"+":"")+quote.percentChange.toFixed(2)+"%":"—"}</td><td className="mono">{money(quote?.open)}</td><td className="mono">{money(quote?.high)}</td><td className="mono">{money(quote?.low)}</td><td className="muted">{quote?timeText(quote.timestamp):"—"}</td></tr>)}
+      {!rows.length&&<tr><td colSpan={7} className="table-empty">{quoted?"No symbols match these filters.":"No verified quote snapshots yet. Configure Finnhub in Settings."}</td></tr>}
+      </tbody></table></div>
+      <div className="panel-foot"><span>Showing {rows.length} of {symbols.length} tracked symbols</span><span className="provider-label">FINNHUB QUOTE SNAPSHOTS</span></div>
+    </section>
+  </div>;
+}
+function NewsPage({connection,configured,selected,onOpenSettings}:{connection:{mode:"local"|"worker";apiKey:string;gateway:string};configured:boolean;selected:string;onOpenSettings:()=>void}) {
+  const [scope,setScope]=useState("market");const [items,setItems]=useState<MarketNewsItem[]>([]);
+  const [loading,setLoading]=useState(false);const [error,setError}=useState("");const [reload,setReload]=useState(0);
+  useEffect(()=>{
+    if(!configured){setItems([]);setLoading(false);setError("");return;}
+    const controller=new AbortController();setLoading(true);setError("");
+    const to=new Date();const from=new Date(to.getTime()-7*86400000);
+    const request=scope==="market"?getMarketNews(connection,"general",controller.signal):getCompanyNews(connection,selected,calendarDate(from),calendarDate(to),controller.signal);
+    request.then(result=>{setItems(result);}).catch(err=>{if(err instanceof DOMException&&err.name==="AbortError")return;setItems([]);setError(err instanceof Error?err.message:"News request failed.");}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    return()=>controller.abort();
+  },[connection,configured,selected,scope,reload]);
+  return <div className="news-page">
+    <section className="panel news-feed-panel">
+      <div className="panel-heading"><div><div className="eyebrow">FINNHUB NEWS FEED</div><h2>{scope==="market"?"Market headlines":selected+" company news"}</h2></div><button className="small-button" disabled={!configured||loading} onClick={()=>setReload(value=>value+1)}>{loading?"LOADING…":"REFRESH FEED"}</button></div>
+      <div className="news-toolbar"><div className="segmented"><button className={scope==="market"?"active":""} onClick={()=>setScope("market")}>MARKET</button><button className={scope==="company"?"active":""} disabled={!selected} onClick={()=>setScope("company")}>{selected||"SYMBOL"} NEWS</button></div><span className="provider-label">{scope==="market"?"GENERAL MARKET CATEGORY":"LAST 7 CALENDAR DAYS"}</span></div>
+      {!configured&&<div className="news-empty"><Icon name="news"/><b>Connect market data to load news</b><p>Save a Finnhub key or configure your Worker in Settings. No headlines are fabricated.</p><button className="small-button primary" onClick={onOpenSettings}>OPEN SETTINGS</button></div>}
+      {configured&&error&&<div className="chart-message">{error}</div>}
+      {configured&&loading&&<div className="news-loading">REQUESTING PROVIDER HEADLINES…</div>}
+      {configured&&!loading&&!error&&!items.length&&<div className="news-empty"><Icon name="news"/><b>No provider headlines returned</b><p>Try refreshing later or check whether the selected symbol has company-news coverage.</p></div>}
+      {configured&&!loading&&items.length>0&&<div className="news-list">{items.map(item=><article className="news-item" key={item.id+"-"+item.datetime}><div className="news-meta"><span>{item.source}</span><span>{timeAgo(item.datetime)}</span><span>{item.category.toUpperCase()}</span></div><h3><a href={item.url} target="_blank" rel="noopener noreferrer">{item.headline}</a></h3>{item.summary&&<p>{item.summary}</p>}{item.related&&<div className="news-related">RELATED · {item.related}</div>}</article>)}</div>}
+      <div className="panel-foot"><span>{items.length} provider articles</span><span className="provider-label">LINKS OPEN THE ORIGINAL PUBLISHER</span></div>
+    </section>
+    <aside className="panel news-side-panel"><div className="eyebrow">ABOUT THIS FEED</div><h2>News &amp; Tape</h2><p>This module displays headlines and summaries supplied by Finnhub and links to the original publisher.</p><p>It is a news reader, not an exchange time-and-sales tape. No trade prints or market depth are synthesized.</p><div className="connection-row"><span>Selected symbol</span><b>{selected||"—"}</b></div><div className="connection-row"><span>News scope</span><b>{scope==="market"?"General market":"Company"}</b></div></aside>
+  </div>;
+}
+
 function SettingsPage({ mode, apiKey, gateway, chartProvider, alpacaKeyId, alpacaSecret, onModeChange, onApiKeySave, onGatewaySave, onChartProviderChange, onAlpacaSave }: {
   mode:"local"|"worker"; apiKey:string; gateway:string; chartProvider:ChartProvider; alpacaKeyId:string; alpacaSecret:string;
   onModeChange:(mode:"local"|"worker")=>void;
